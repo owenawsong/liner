@@ -15,9 +15,17 @@ export function renderStart(choice='') {
     <details class="welcome-advanced"><summary>Advanced connections & file help</summary><div><a href="#/connect/file">How to request a Spotify history file ↗</a><a href="#/connect/spotify">I have a Spotify developer app ↗</a><a href="#/settings">Settings ↗</a></div><p>Your original Spotify ZIP from a stats.fm import works too. Sleeve does not connect to your stats.fm account.</p></details></div>`;
   const panel=$('#start-panel');
   if(active==='lastfm') {
-    panel.innerHTML=`${!SOURCES.lastfm.isLive()?'<p class="welcome-connect__quiet">Last.fm is not configured on this installation. <a href="#/settings">Add a read key in Settings</a>, or try the demo or a history file.</p>':''}<div id="start-lookup"></div><p class="setup-smallprint">Recent plays open first. Older plays import in the background.</p><p class="welcome-connect__quiet">Your plays stay in this browser. Optional liner notes use a listening summary. <a href="#/settings">Writing settings</a> · <a href="#/privacy">Privacy</a></p>`;
-    const input=mountLookup($('#start-lookup'),{source:'lastfm',id:'start-lastfm',cta:'Open my record',label:'Last.fm username',onConfirm:res=>go(hrefFor(pidFor('lastfm',res.user.name)))});
-    if(choice==='lastfm' && matchMedia('(min-width:761px)').matches)input.focus({preventScroll:true});
+    panel.innerHTML=`<div id="lastfm-availability" role="status"></div><div id="start-lookup"></div><p class="setup-smallprint" id="lookup-hint">Recent plays open first. Older plays import in the background.</p><p class="welcome-connect__quiet">Your plays stay in this browser. Optional liner notes use a listening summary. <a href="#/settings">Writing settings</a> · <a href="#/privacy">Privacy</a></p>`;
+    const lookup=$('#start-lookup',panel);
+    const input=mountLookup(lookup,{source:'lastfm',id:'start-lastfm',cta:'Open my record',label:'Last.fm username',onConfirm:res=>go(hrefFor(pidFor('lastfm',res.user.name)))});
+    const availability=$('#lastfm-availability',panel);
+    SOURCES.lastfm.checkConnection().then(state=>{
+      if (!availability.isConnected || !['unconfigured','pro-required'].includes(state)) return;
+      const reason=state==='pro-required' ? 'Last.fm requires an active Pro subscription for the owner of this installation’s API key.' : 'This installation has no Last.fm read key.';
+      availability.innerHTML=`<div class="setup-source-notice"><h2>Last.fm import is unavailable</h2><p>${reason} You can open a Spotify history file or explore a sample year now.</p><div><a class="btn btn--ink" href="#/start/file">Open a Spotify file ${icon.arrow}</a><a class="link" href="#/demo/history">Explore the sample</a></div><p><a href="#/settings">Last.fm key settings</a></p></div>`;
+      if (!input.value && document.activeElement !== input) lookup.hidden=true;
+      $('#lookup-hint',panel).hidden=true;
+    });
   } else if(active==='file') {
     panel.innerHTML=`${dropzone({big:true,title:'Drop your history ZIP here',sub:'Or choose the file. Raw history stays on this device.'})}<p class="welcome-connect__quiet">Use the original file from Spotify, including one you uploaded to stats.fm. <a href="#/connect/file">Need to request it? ↗</a></p><a class="link" href="#/start/lastfm">Use a Last.fm username instead ${icon.arrow}</a>`;
     bindDrops(panel,handleFiles);

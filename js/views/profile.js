@@ -135,8 +135,12 @@ async function refreshSaved(ctx) {
     detail.textContent = p.hidden ? `${stamp} Recent listening is private on Last.fm.` : stamp;
     autoSync(ctx);
     startPolling(ctx);
-  } catch {
+  } catch (error) {
     if (ctx.signal.aborted) return;
+    if (error.code === 33) {
+      detail.innerHTML = `${esc(stamp)} Last.fm requires Pro for this installation’s API key owner. Your saved plays are available. New plays and Last.fm catalogue details are paused. <a href="${esc(hrefFor(ctx.pid, 'data'))}">Add a Spotify history file</a> or <a href="#/settings">change the Last.fm key</a>.`;
+      return;
+    }
     detail.textContent = `${stamp} Last.fm is unavailable. `;
     const retry = document.createElement('button');
     retry.type = 'button';

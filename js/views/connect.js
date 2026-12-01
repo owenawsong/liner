@@ -59,9 +59,15 @@ export function mountLookup(root, { source = 'lastfm', id, cta = 'Continue', ini
       if (wantSubmit) confirm();
     } catch (e) {
       if (e.name === 'AbortError' || my !== seq) return;
-      out.innerHTML = e.code === 'notfound'
-        ? `<p class="lookup__msg lookup__msg--bad">There's no ${src.label} user called <b>${esc(name)}</b>. Check the spelling, or <a href="#/connect/${source}">set up an account</a>.</p>`
-        : `<p class="lookup__msg lookup__msg--bad">${esc(e.message || 'Something went wrong. Try again.')}</p>`;
+      if (source === 'lastfm' && e.code === 33) {
+        out.innerHTML = `<p class="lookup__msg lookup__msg--bad">${esc(e.message)}</p>
+          <p class="lookup__hint"><a href="#/start/file">Import a Spotify history file</a> · <a href="#/demo/history">Explore the sample archive</a></p>
+          <p class="lookup__hint">Have a working Last.fm API key? <a href="#/settings">Add it in Settings</a>.</p>`;
+      } else if (e.code === 'notfound') {
+        out.innerHTML = `<p class="lookup__msg lookup__msg--bad">There's no ${src.label} user called <b>${esc(name)}</b>. Check the spelling, or <a href="#/connect/${source}">set up an account</a>.</p>`;
+      } else {
+        out.innerHTML = `<p class="lookup__msg lookup__msg--bad">${esc(e.message || 'Something went wrong. Try again.')}</p>`;
+      }
     } finally {
       if (my === seq) { busy = false; wantSubmit = false; }
     }

@@ -3,6 +3,7 @@
 // genres, origin and start year (1 request a second). Both are fetched slowly in
 // the background and every result is remembered, so each lookup happens once.
 import { $$, idb, wait } from './ui.js';
+import { isLive as lastfmConfigured, searchArtists } from './sources/lastfm.js';
 
 const mem = new Map();
 let loaded = false;
@@ -283,19 +284,11 @@ export function listeners(name) {
   const key = `lfl4:${audienceName(name)}`;
   if (mem.has(key)) return Promise.resolve(mem.get(key));
   if (inflight.has(key)) return inflight.get(key);
-  let apiKey = '';
-  try { apiKey = localStorage.getItem('liner.lfmkey') || ''; } catch { /* storage blocked */ }
-  apiKey = (apiKey || window.LINER_CONFIG?.lastfmApiKey || '').trim();
-  if (!apiKey) return Promise.resolve(null);
+  if (!lastfmConfigured()) return Promise.resolve(null);
   const p = lastfmQ(async () => {
     try {
-      const search = async (query) => {
-        const d = await getJSON(`https://ws.audioscrobbler.com/2.0/?method=artist.search&artist=${encodeURIComponent(query)}&limit=15&api_key=${apiKey}&format=json`);
-        const matches = d.results?.artistmatches?.artist || [];
-        return Array.isArray(matches) ? matches : [matches];
-      };
-      const matches = await search(name);
-      if (name.includes('$')) matches.push(...await search(name.replace(/\$/g, 's')));
+      const matches = await searchArtists(name);
+      if (name.includes('$')) matches.push(...await searchArtists(name.replace(/\$/g, 's')));
       const exact = matches.filter((x) => audienceName(x.name) === audienceName(name));
       const n = Math.max(0, ...exact.map((x) => Number(x.listeners || 0))) || null;
       mem.set(key, n); save();

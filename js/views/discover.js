@@ -3,6 +3,7 @@ import { onLeave } from '../core.js';
 import { hydrate, critiqueCount } from '../meta.js';
 import { discoverySeeds, rankCandidates, connectionReason, usefulCuration } from '../discovery.js';
 import { buildRecommendations, startingRecords, recommendationOutcome } from '../recommendations.js';
+import { underplayedAlbum } from '../underplayed.js';
 import { getTaste, setTasteItem, tasteKey, tasteExport, importTaste, normalize } from '../taste.js';
 import * as lastfm from '../sources/lastfm.js';
 
@@ -65,6 +66,11 @@ export function discoverView(ctx, banner) {
   const lookup = new Map();
   const keepRated = new Set();
   let checkingCatalogues = true;
+  const showOutsideCatalogues = visible => {
+    $('#disc-seeds', root).hidden = !visible;
+    $('.disc-artist-browser', root).hidden = !visible;
+    $('#disc-albums', root).closest('section').hidden = !visible;
+  };
   onLeave(() => { alive = false; runCtrl?.abort(); });
   const remember = (item) => { lookup.set(tasteKey(item.kind, item.name, item.artist), item); return item; };
   const feedback = (item) => taste?.items[tasteKey(item.kind, item.name, item.artist)] || {};
@@ -88,9 +94,14 @@ export function discoverView(ctx, banner) {
     if (!alive || !taste) return;
     const openOpinions=new Set($$('.disc-ratings[open]',$('#disc-starts',root)).map(x=>x.dataset.opinionKey));
     starts=startingRecords(pool,albums,catalogue,taste,ctx.A,curation);
-    const labels = { current: 'From a related artist', explore: 'A different direction', revisit: 'From your collection' };
-    const rows = [starts.revisit, starts.current || starts.explore].filter(Boolean);
-    $('#disc-starts',root).innerHTML=rows.length ? rows.map(x=>{
+    const labels = { current: 'From a related artist', explore: 'A different direction', revisit: 'From your collection', underplayed: 'A familiar artist, a less-played record' };
+    const connected = starts.current || starts.explore;
+    if (!starts.revisit || (!connected && !checkingCatalogues)) {
+      starts.underplayed = underplayedAlbum(ctx.A, taste, Number(store.get(editionKey) || 0));
+    }
+    const rows = starts.revisit ? [starts.revisit, connected || starts.underplayed] : [starts.underplayed, connected];
+    const available = rows.filter(Boolean);
+    $('#disc-starts',root).innerHTML=available.length ? available.map(x=>{
       const label=labels[x.lane], album=x.album, track=x.track;
       const item=remember(album?{kind:'album',name:album.name,artist:x.artist,mbid:album.group?.id || ''}:{kind:'artist',name:x.artist,artist:''});
       const group=album?.group;
@@ -105,7 +116,7 @@ export function discoverView(ctx, banner) {
     }).join('') : checkingCatalogues
       ? '<p class="empty">Looking for a record connected to your listening…</p>'
       : '<p class="empty">No matching record in this selection. Try another selection or explore your saved music below.</p>';
-    $('#disc-starts',root).dataset.count=String(rows.length);
+    $('#disc-starts',root).dataset.count=String(available.length);
     $$('.disc-ratings',$('#disc-starts',root)).forEach(x=>{x.open=openOpinions.has(x.dataset.opinionKey);});
     hydrate($('#disc-starts',root));
   };
@@ -276,6 +287,7 @@ export function discoverView(ctx, banner) {
       deepButton.textContent = 'Deep cuts';
       $('#disc-feature',root).innerHTML='<p class="empty">Artist recommendations need a Last.fm API key. Your listening stats and saved shelf still work.</p>';
       $('#disc-album-status', root).innerHTML = '<a class="link" href="#/settings">Open Settings →</a>';
+      showOutsideCatalogues(false);
       paintStarts();
       return;
     }
@@ -283,6 +295,7 @@ export function discoverView(ctx, banner) {
     try {
       const applyBoard=(board)=>{
         if(!alive||signal.aborted)return;
+        showOutsideCatalogues(true);
         pool=board.pool;albums=board.albums;catalogue=board.catalogue||[];curation=board.curation||[];
         paintStarts();paintArtists();paintAlbums();
         deepButton.disabled=!pool.some(x=>x.audience>0);
@@ -297,11 +310,13 @@ export function discoverView(ctx, banner) {
       pool=board.pool;albums=board.albums;catalogue=board.catalogue||[];curation=board.curation||[];
       if(board.warning){
         status(board.warning,100);
+        showOutsideCatalogues(pool.length > 0);
         deepButton.textContent='Deep cuts';
         deepButton.disabled=!pool.some(x=>x.audience>0);
         $('#disc-album-status',root).textContent=board.warning;
         paintStarts();paintArtists();paintAlbums();return;
       }
+      showOutsideCatalogues(true);
       paintStarts();paintArtists();paintAlbums();
       $('#disc-album-status',root).textContent=`${albums.length} matched albums · ${curation.length?'recommendation notes prepared':'ranked from your artist connections'}`;
       status(`${pool.length} artists absent from this record · selection saved ${new Date(board.at).toLocaleDateString('en',{month:'short',day:'numeric'})}${board.aiIssue?' · Using catalogue connections while writing is unavailable.':''}`,100);
@@ -317,6 +332,7 @@ export function discoverView(ctx, banner) {
       if (!alive || (signal.aborted && signal.reason!=='timeout')) return;
       checkingCatalogues = false;
       status(pool.length?'Your checked records are available. Choose another selection to try again.':'The catalogue could not finish loading. Choose another selection to try again.',100);
+      showOutsideCatalogues(pool.length > 0);
       deepButton.textContent='Deep cuts';
       deepButton.disabled=!pool.some(x=>x.audience>0);
       paintStarts();

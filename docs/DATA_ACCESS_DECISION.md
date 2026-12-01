@@ -1,10 +1,12 @@
 # Listening data: launch decision
 
-Updated 2026-09-27. Sleeve is a working name.
+Updated December 1, 2026.
 
 ## Decision
 
 Last.fm is the one public route for recording future Spotify plays. A visitor who already uses Last.fm can open their existing history by username. A new user creates a free Last.fm account, connects Spotify there, and starts a listening record with future plays. Sleeve reads that record by username.
+
+On December 1 the hosted application's read key received HTTP 403 and Last.fm error 33 for `user.getInfo`, `user.getRecentTracks`, `user.getTopArtists` and `artist.getSimilar`. Last.fm said the key owner needs an active Pro subscription. Restoring that key is an operator task. Check these calls with the deployment's read configuration before announcing live sync. Local files, saved archives and the sample history work independently.
 
 Spotify Account Data and Extended Streaming History files remain optional. They add earlier plays after Spotify prepares the download. The demo shows what a fuller record looks like while a new user's record grows.
 

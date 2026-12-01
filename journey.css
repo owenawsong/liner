@@ -99,3 +99,7 @@ body:is([data-page="settings"],[data-page="privacy"]) .settings__head h1 { font:
   .guide-records__rail .guide-record:first-child b { font-size:14px; }
   .record-data-link { min-height:44px; display:inline-flex; align-items:center; }
 }
+.setup-source-notice { max-width: 580px; padding-block: 16px; }
+.setup-source-notice h2 { margin: 0 0 8px; }
+.setup-source-notice p { margin: 0 0 16px; color: var(--ink-2); }
+.setup-source-notice div { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin: 16px 0; }

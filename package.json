@@ -21,7 +21,12 @@
     "deploy:preview": "npm run check && wrangler pages deploy dist --project-name liner --branch sleeve-preview"
   },
   "devDependencies": {
-    "wrangler": "4.149.0"
+    "wrangler": "4.170.0"
+  },
+  "overrides": {
+    "miniflare": {
+      "ws": "8.23.0"
+    }
   },
   "dependencies": {
     "jszip": "3.10.1"

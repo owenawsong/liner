@@ -28,6 +28,8 @@
 
 You can try the [public release on Cloudflare Pages](https://liner-c7u.pages.dev/) without installing anything or creating a Sleeve account. To run the version in this checkout, follow the [local preview instructions](#run-it-yourself).
 
+**Hosted Last.fm status, December 1, 2026.** Last.fm is declining the hosted application's read key pending a Pro subscription for its owner. You can explore the sample or import a Spotify history ZIP now. Existing locally saved histories remain readable.
+
 ### Open a year
 
 Choose one of five sample years on the landing page. Its cover is drawn from recorded plays in the sample history, with one position for each day and longer strokes for busier days. Open the cover, pick a month, then choose an album to see the tracks played during that month. The sample uses real artists and generated plays. Your own record opens with the dates and music in your history.
