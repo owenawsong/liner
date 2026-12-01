@@ -1,5 +1,6 @@
 import { $, $$, esc, sleeve, num, compact, toast, store } from '../ui.js';
 import { onLeave } from '../core.js';
+import { catalogueSource } from '../release-art.js';
 import { hydrate, critiqueCount } from '../meta.js';
 import { discoverySeeds, rankCandidates, connectionReason, usefulCuration } from '../discovery.js';
 import { buildRecommendations, startingRecords, recommendationOutcome } from '../recommendations.js';
@@ -17,7 +18,7 @@ export function ratingsReviewsHTML(name,artist,group=null,reviews=0) {
   const score=Number.isFinite(group?.rating)&&group.rating>=0&&group.rating<=5&&group.votes>=20;
   const matched=group?.id?`<a href="https://musicbrainz.org/release-group/${esc(group.id)}" target="_blank" rel="noopener">${score?`MusicBrainz community · ${group.rating.toFixed(1)}/5 · ${num(group.votes)} ratings`:group.votes?`MusicBrainz · ${num(group.votes)} ratings (score not shown)`:'View the MusicBrainz record'} ↗</a>`:'';
   const written=group?.id&&reviews?`<a href="https://critiquebrainz.org/release-group/${esc(group.id)}" target="_blank" rel="noopener">CritiqueBrainz · ${num(reviews)} written reviews ↗</a>`:'';
-  return `<details class="disc-ratings" data-opinion-key="${esc(tasteKey('album',name,artist))}"><summary>Ratings & reviews <span aria-hidden="true">＋</span></summary><div>${matched}${written}<a href="https://www.albumoftheyear.org/search/?q=${encodeURIComponent(`${artist} ${name}`)}" target="_blank" rel="noopener">Search Album of the Year ↗</a><a href="https://rateyourmusic.com/search?searchterm=${encodeURIComponent(`${artist} ${name}`)}&searchtype=l" target="_blank" rel="noopener">Search Rate Your Music ↗</a><small>AOTY and RYM open search results on their sites; their scores are not imported. Community opinions are separate from your rating.</small></div></details>`;
+  return `<details class="disc-ratings" data-opinion-key="${esc(tasteKey('album',name,artist))}"><summary>Ratings & reviews <span aria-hidden="true">＋</span></summary><div>${matched}${written}<a href="https://www.albumoftheyear.org/search/?q=${encodeURIComponent(`${artist} ${name}`)}" target="_blank" rel="noopener">Search Album of the Year ↗</a><a href="https://rateyourmusic.com/search?searchterm=${encodeURIComponent(`${artist} ${name}`)}&searchtype=l" target="_blank" rel="noopener">Search Rate Your Music ↗</a><small>AOTY and RYM links open searches. Their scores are not imported.</small></div></details>`;
 }
 
 export function shelfImportPreview(input,taste) {
@@ -33,39 +34,40 @@ export function shelfImportPreview(input,taste) {
   return {input:{format:'sleeve-taste-v1',items:[...rows.values()]},added:rows.size-replaced,replaced,total:rows.size};
 }
 
-export function discoveryIntroduction(seeds,A) {
-  if(!seeds.length)return 'There are no artist starting points in this record yet. More listening or a saved favorite will give Discover something personal to follow.';
-  const recent=seeds.filter(seed=>seed.recentPlays>0).slice(0,3);
-  const names=(recent.length?recent:seeds.slice(0,3)).map(seed=>seed.name).join(', ');
-  const sparse=(A.artists?.length || 0)<4;
-  return `${recent.length?'Following your latest recorded rotation':'Following your listening history and saved favorites'}: ${names}. ${sparse?'This is an early selection from a small record; it will broaden as you listen.':'Try a close connection, another direction, or a record from your own archive.'}`;
+export function discoveryIntroduction(seeds) {
+  if (!seeds.length) return '';
+  const recent = seeds.filter(seed => seed.recentPlays > 0);
+  const names = (recent.length ? recent : seeds).slice(0, 3).map(seed => seed.name);
+  const list = new Intl.ListFormat('en', {type:'conjunction'}).format(names);
+  return recent.length ? `Recently played: ${list}.` : `From your saved favorites: ${list}.`;
 }
 
 export function discoverView(ctx, banner) {
   const root = $('#tab');
   root.innerHTML = `${banner}
-    <header class="disc-head"><div><span class="label">DISCOVER</span><h2>What to play next</h2><p id="disc-personal-copy">Return to an old favorite or follow a connection from an artist you play.</p></div><button type="button" class="link" data-refresh>Another selection ↗</button></header>
-    <div id="disc-status" class="disc-status" role="status" aria-live="polite">Reading your listening record…</div><div class="ms-progress disc-preparation is-working" role="progressbar" aria-label="Finding recommendations" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    <header class="disc-head"><div><h2>What to play next</h2></div><button type="button" class="btn btn--line btn--sm" data-refresh>Change picks</button></header>
     <div id="disc-feedback" class="disc-feedback" role="status" aria-live="polite" hidden></div>
-    <div id="disc-starts" class="disc-starts" aria-live="polite"><div class="disc-start-placeholder"><span class="label">CHOOSING YOUR STARTING RECORDS</span><p>Checking artist catalogues and matching the albums. Your saved selection will appear here first.</p></div></div>
+    <div id="disc-starts" class="disc-starts" aria-label="Recommended records"><div class="disc-start-placeholder" aria-hidden="true"></div></div>
+    <div class="disc-availability"><span id="disc-status" class="disc-status" role="status" aria-live="polite">Loading your picks…</span><div class="ms-progress disc-preparation is-working" role="progressbar" aria-label="Finding recommendations" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
     <div class="disc-seeds" id="disc-seeds"></div>
-    <details class="disc-section disc-artist-browser"><summary>Explore the artist connections <span class="label" id="disc-count"></span></summary>
-      <div class="disc-toolbar"><div class="seg" role="group" aria-label="Discovery distance">${modes.map(([id, label]) => `<button type="button" data-disc-mode="${id}" aria-pressed="${id === 'for-you'}"${id === 'deep' ? ' disabled title="Checking artist audiences"' : ''}>${label}</button>`).join('')}</div><p id="disc-mode-copy" class="faint"></p></div>
+    <details class="disc-section disc-artist-browser"><summary>Browse related artists <span class="label" id="disc-count"></span></summary>
+      <p id="disc-personal-copy" class="muted"></p><div class="disc-toolbar"><div class="seg" role="group" aria-label="Discovery distance">${modes.map(([id, label]) => `<button type="button" data-disc-mode="${id}" aria-pressed="${id === 'for-you'}"${id === 'deep' ? ' disabled title="Checking artist audiences"' : ''}>${label}</button>`).join('')}</div><p id="disc-mode-copy" class="faint"></p></div>
       <div id="disc-feature" class="disc-feature" aria-live="polite"></div>
       <div id="disc-artists" class="disc-artists"></div>
     </details>
-    <section class="disc-section"><div class="disc-section__head"><div><span class="label">FROM THE SAME CONNECTIONS</span><h2>More records to try</h2></div><span class="label">Album & artist matched</span></div>
-      <p class="muted">More matched records from the same selection. Your own saves and passes shape future picks; community scores stay secondary.</p><div id="disc-album-status" class="disc-status" role="status" aria-live="polite">Finding artists first…</div><div id="disc-albums" class="disc-albums"></div>
+    <section class="disc-section"><div class="disc-section__head"><h2>More albums</h2></div>
+      <div id="disc-album-status" class="disc-status" role="status" aria-live="polite">Finding artists first…</div><div id="disc-albums" class="disc-albums"></div>
     </section>
-    <div class="disc-lower"><details class="disc-section disc-collection"><summary><b>Your opinions</b><span>Rate music you already know <i aria-hidden="true">＋</i></span></summary><div class="disc-collection__body"><p class="muted">Optional: your ratings help shape future picks. Listening counts never become ratings.</p><label class="sr" for="disc-album-search">Find an album in your history</label><input id="disc-album-search" class="input" type="search" placeholder="Search your listened albums…" autocomplete="off"><div id="disc-listened"></div></div></details>
-      <details class="disc-section disc-collection"><summary><b>Your shelf</b><span><span id="disc-shelf-count">Loading…</span> <i aria-hidden="true">＋</i></span></summary><div class="disc-collection__body"><div id="disc-shelf"></div><div class="disc-backup"><p>Saved music and your notes stay in this browser. Export a Sleeve JSON backup to keep a copy or move it to another device.</p><div><button class="btn btn--line btn--sm" type="button" data-disc-export>Export Sleeve backup</button><label class="btn btn--line btn--sm" for="disc-import">Restore Sleeve backup</label><input id="disc-import" type="file" accept=".json,application/json" hidden></div><div id="disc-import-preview" hidden></div></div></div></details></div>
-    <p class="disc-method">Connections and artist tags: Last.fm. Album identities and community scores: MusicBrainz. The optional AI curator works from this candidate data and your listening summary; your raw plays stay here. Community scores stay separate from your own opinions.</p>`;
+    <div class="disc-lower"><details class="disc-section disc-collection"><summary><b>Rate an album</b><span><i aria-hidden="true">＋</i></span></summary><div class="disc-collection__body"><label class="sr" for="disc-album-search">Find an album in your history</label><input id="disc-album-search" class="input" type="search" placeholder="Search albums in your history…" autocomplete="off"><div id="disc-listened"></div></div></details>
+      <details class="disc-section disc-collection"><summary><b>Your shelf</b><span><span id="disc-shelf-count">Loading…</span> <i aria-hidden="true">＋</i></span></summary><div class="disc-collection__body"><div id="disc-shelf"></div><div class="disc-backup"><p>Export a copy of your saved music, ratings and notes.</p><div><button class="btn btn--line btn--sm" type="button" data-disc-export>Export Sleeve backup</button><label class="btn btn--line btn--sm" for="disc-import">Restore Sleeve backup</label><input id="disc-import" type="file" accept=".json,application/json" hidden></div><div id="disc-import-preview" hidden></div></div></div></details></div>
+    <details class="disc-method"><summary>How picks work</summary><p>Your history supplies records to revisit and albums you played back-to-back. Last.fm supplies related artists and MusicBrainz identifies releases. Optional AI notes use a listening summary. Your play history stays in this browser.</p></details>`;
 
   let alive = true, taste, pool = [], albums = [], catalogue = [], starts = {}, curation = [], mode = 'for-you', selectedSeed = '', runCtrl,showAllShelf=false,pendingImport=null,lastFeedback=null;
   const editionKey = `liner.discover.edition:${ctx.pid}`;
   const lookup = new Map();
   const keepRated = new Set();
   let checkingCatalogues = true;
+  let lastStartMarkup = '';
   const showOutsideCatalogues = visible => {
     $('#disc-seeds', root).hidden = !visible;
     $('.disc-artist-browser', root).hidden = !visible;
@@ -92,9 +94,9 @@ export function discoverView(ctx, banner) {
   const explanation = (x) => usefulCuration(x.editorial,x) ? x.editorial : connectionReason(x);
   const paintStarts = () => {
     if (!alive || !taste) return;
-    const openOpinions=new Set($$('.disc-ratings[open]',$('#disc-starts',root)).map(x=>x.dataset.opinionKey));
+    const list = $('#disc-starts',root);
     starts=startingRecords(pool,albums,catalogue,taste,ctx.A,curation);
-    const labels = { current: 'From a related artist', explore: 'A different direction', revisit: 'From your collection', underplayed: 'A familiar artist, a less-played record', paired: 'Played in sequence' };
+    const labels = { current: 'Related artist', explore: 'Further afield', revisit: 'Worth revisiting', underplayed: 'One you passed by', paired: 'Played back-to-back' };
     const connected = starts.current || starts.explore;
     if (!starts.revisit || (!connected && !checkingCatalogues)) {
       const edition = Number(store.get(editionKey) || 0);
@@ -104,30 +106,51 @@ export function discoverView(ctx, banner) {
     const local = starts.underplayed || starts.paired;
     const rows = starts.revisit ? [starts.revisit, connected || local] : [local, connected];
     const available = rows.filter(Boolean);
-    $('#disc-starts',root).innerHTML=available.length ? available.map(x=>{
+    const markup = available.length ? available.map(x=>{
       const label=labels[x.lane], album=x.album, track=x.track;
       const item=remember(album?{kind:'album',name:album.name,artist:x.artist,mbid:album.group?.id || ''}:{kind:'artist',name:x.artist,artist:''});
       const group=album?.group;
-      return `<article class="disc-start disc-start--${x.lane}"><div class="disc-start__mast"><span class="disc-lane-label">${label}</span></div>
-        <div class="disc-start__cover">${sleeve(album?.name || x.artist,x.artist,{size:260,kind:album?'album':'artist'})}</div>
-        <div class="disc-start__body">${group?.type ? `<span class="label">${esc(group.type)}${group.date ? ` · ${esc(group.date.slice(0,4))}` : ''}</span>` : ''}
-        <h3>${x.recorded && album && ctx.L.album ? `<a href="${ctx.L.album(album.name, x.artist)}">${esc(album.name)}</a>` : esc(album?.name || track?.name || x.artist)}</h3><p class="disc-start__artist">${esc(x.artist)}</p>
-        <p class="disc-start__why">${esc(x.reason)}</p>
-        ${track ? `<div class="disc-start__track"><span class="label">${x.lane==='paired'?'A TRACK FROM THE SEQUENCE':x.recorded?'YOUR MOST PLAYED TRACK':album?'OR TRY THIS TRACK':'START WITH THIS TRACK'}</span><a data-start-listen="${x.lane}" href="${spotifySearch(track.name,x.artist)}" target="_blank" rel="noopener"><b>${esc(track.name)}</b><span aria-hidden="true">↗</span></a><small>${x.recorded?`${num(track.plays)} ${track.plays===1?'play':'plays'} in your record`:track.listeners?`${compact(track.listeners)} Last.fm track listeners · artist catalogue`:'From the artist’s Last.fm catalogue'}</small></div>`:''}
-        <div class="disc-start__actions"><a class="btn btn--sm" data-start-listen="${x.lane}" href="${spotifySearch(album?.name || track?.name || '',x.artist)}" target="_blank" rel="noopener">Find on Spotify ↗</a><div data-key="${esc(tasteKey(item.kind,item.name,item.artist))}"><button type="button" data-judge="saved" data-start-outcome="${x.lane}" aria-pressed="${feedback(item).status==='saved'}">${feedback(item).status==='saved'?'✓ Saved':'Save for later'}</button>${x.recorded?'':`<button type="button" data-judge="known" data-start-outcome="${x.lane}">Already heard</button>`}<button type="button" data-judge="hidden" data-start-outcome="${x.lane}">Pass</button></div></div>
-        ${album?ratingsReviewsHTML(album.name,x.artist,group,album.reviews||0):''}</div></article>`;
+      const albumURL=x.recorded && album && ctx.L.album ? ctx.L.album(album.name,x.artist) : '';
+      const title=album?.name || track?.name || x.artist;
+      const releaseURL=album ? catalogueSource('album',album.name,x.artist) : '';
+      const listenURL=releaseURL || spotifySearch(album?.name || track?.name || '',x.artist);
+      const target=albumURL || listenURL;
+      const photo=sleeve(album?.name || x.artist,x.artist,{size:400,kind:album?'album':'artist',priority:available[0]===x});
+      const sampleLabel=x.lane==='paired' ? 'Next track' : x.recorded ? 'Most played' : 'Start with';
+      return `<article class="disc-start disc-start--${x.lane}">
+        <a class="disc-start__cover" href="${target}"${albumURL ? '' : ' target="_blank" rel="noopener"'} tabindex="-1" aria-hidden="true">${photo}</a>
+        <div class="disc-start__body"><span class="disc-lane-label">${label}</span>
+          <h3><a href="${target}"${albumURL ? '' : ' target="_blank" rel="noopener"'}>${esc(title)}</a></h3><p class="disc-start__artist">${esc(x.artist)}</p>
+          <p class="disc-start__why">${esc(x.reason)}</p>
+          ${track ? `<div class="disc-start__track"><span>${sampleLabel}</span><a data-start-listen="${x.lane}" href="${spotifySearch(track.name,x.artist)}" target="_blank" rel="noopener">${esc(track.name)} ↗</a>${x.recorded ? `<small>${num(track.plays)} ${track.plays===1?'play':'plays'}</small>` : ''}</div>` : ''}
+          <div class="disc-start__actions"><a data-start-listen="${x.lane}" href="${listenURL}" target="_blank" rel="noopener">${releaseURL ? 'Listen on Deezer' : 'Find on Spotify'} ↗</a><div data-key="${esc(tasteKey(item.kind,item.name,item.artist))}"><button type="button" data-judge="saved" data-start-outcome="${x.lane}" aria-pressed="${feedback(item).status==='saved'}">${feedback(item).status==='saved'?'✓ Saved':'Save'}</button>${x.recorded?'':`<button type="button" data-judge="known" data-start-outcome="${x.lane}">Already heard</button>`}<button type="button" data-judge="hidden" data-start-outcome="${x.lane}">Pass</button></div></div>
+          ${album?ratingsReviewsHTML(album.name,x.artist,group,album.reviews||0):''}</div></article>`;
     }).join('') : checkingCatalogues
-      ? '<p class="empty">Looking for a record connected to your listening…</p>'
-      : '<p class="empty">No matching record in this selection. Try another selection or explore your saved music below.</p>';
-    $('#disc-starts',root).dataset.count=String(available.length);
-    $$('.disc-ratings',$('#disc-starts',root)).forEach(x=>{x.open=openOpinions.has(x.dataset.opinionKey);});
-    hydrate($('#disc-starts',root));
+      ? '<p class="empty">Finding albums…</p>'
+      : '<p class="empty">No picks for this selection. Rate an album below or try another set.</p>';
+    // Catalogue progress can repeat the same picks. Preserve loaded covers and focus.
+    if (markup === lastStartMarkup) return;
+    lastStartMarkup = markup;
+    const openOpinions = new Set($$('.disc-ratings[open]',list).map(x => x.dataset.opinionKey));
+    const active = document.activeElement;
+    const activeKey = list.contains(active) ? active.closest('[data-key]')?.dataset.key : '';
+    const activeAction = active?.dataset?.judge;
+    list.innerHTML = markup;
+    list.dataset.count = String(available.length);
+    $$('.disc-ratings',list).forEach(x => { x.open = openOpinions.has(x.dataset.opinionKey); });
+    if (activeKey && activeAction) {
+      const restored = $$('[data-judge]',list).find(button =>
+        button.dataset.judge === activeAction && button.closest('[data-key]')?.dataset.key === activeKey);
+      restored?.focus({preventScroll:true});
+    }
+    hydrate(list);
   };
   const status = (message, pct) => {
     if (!alive) return;
     $('#disc-status', root).textContent = message;
     if (pct != null) {
-      const bar = $('.ms-progress', root), complete=pct===100;
+      const bar = $('.disc-preparation', root), complete=pct===100;
+      bar.hidden=complete;
       if(complete)bar.setAttribute('aria-valuenow','100');else bar.removeAttribute('aria-valuenow');
       bar.setAttribute('aria-valuetext',message);
       bar.classList.toggle('is-complete',complete);bar.classList.toggle('is-working',!complete);
@@ -240,7 +263,7 @@ export function discoverView(ctx, banner) {
       if(control.dataset.judge){
         lastFeedback={item,status:old.status || '',start};
         const receipt=$('#disc-feedback',root);receipt.hidden=false;
-        const message=patch.status==='saved'?'Saved for later. Saved favorites help seed your next selection.':patch.status==='hidden'?item.kind==='artist'?'Passed. This artist is removed from your picks.':'Passed. This record is removed from your picks; other music by the artist can still appear.':patch.status==='known'?'Marked already heard. This item is removed from new discoveries.':'Your shelf choice was cleared.';
+        const message=patch.status==='saved'?'Saved to your shelf.':patch.status==='hidden'?item.kind==='artist'?'Hidden from your picks.':'Hidden from your picks.':patch.status==='known'?'Marked as heard.':'Removed from your shelf.';
         receipt.innerHTML=`<span><b>${esc(item.name)}</b> — ${message}</span><button type="button" class="link" data-disc-undo>Undo</button>`;
       }
       repaint();
@@ -286,7 +309,7 @@ export function discoverView(ctx, banner) {
     $('#disc-personal-copy',root).textContent=discoveryIntroduction(seeds,ctx.A);
     if (!lastfm.isLive()) {
       checkingCatalogues = false;
-      status('Artist connections are offline. You can still explore your own collection.', 100);
+      status('Showing picks from your history. Last.fm artist connections are offline.', 100);
       deepButton.textContent = 'Deep cuts';
       $('#disc-feature',root).innerHTML='<p class="empty">Artist recommendations need a Last.fm API key. Your listening stats and saved shelf still work.</p>';
       $('#disc-album-status', root).innerHTML = '<a class="link" href="#/settings">Open Settings →</a>';
@@ -305,7 +328,7 @@ export function discoverView(ctx, banner) {
         deepButton.textContent='Deep cuts';
         deepButton.title=deepButton.disabled?'Artist audiences are unavailable for this selection.':'';
         $('#disc-album-status',root).textContent=`${albums.length} matched albums${board.writingPending?' · listening notes are still being prepared':''}`;
-        status(board.writingPending?'Your checked picks are available. Listening notes are still being prepared…':'Your checked picks are available. Preparing their artwork…',85);
+        status(board.writingPending?'Writing a note about these picks…':'Loading artwork…',85);
       };
       const board=await buildRecommendations({...ctx,taste},{signal,edition:Number(store.get(editionKey)||0),onProgress:status,onPreview:applyBoard});
       if(!alive||signal.aborted)return;
@@ -340,7 +363,7 @@ export function discoverView(ctx, banner) {
       deepButton.disabled=!pool.some(x=>x.audience>0);
       paintStarts();
       $('#disc-album-status', root).textContent = 'Your ratings and saved items still work. Rebuild picks to retry.';
-      if(!pool.length)$('#disc-feature',root).innerHTML='<p class="empty">The recommendation checks could not finish. Your listening stats are ready; use “Another selection” to try again.</p>';
+      if(!pool.length)$('#disc-feature',root).innerHTML='<p class="empty">The recommendation checks could not finish. Your listening stats are ready; use “Change picks” to try again.</p>';
     } finally {
       clearTimeout(deadline);
     }

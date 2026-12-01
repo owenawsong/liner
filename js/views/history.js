@@ -1,5 +1,6 @@
 import { hrefFor } from '../core.js';
 import { lowerBound, topIn } from '../analysis.js';
+import { catalogueSource } from '../release-art.js';
 import { esc, fullDate, num, plural, sleeve, store } from '../ui.js';
 import { write, facts } from '../ai.js';
 
@@ -53,8 +54,8 @@ function selectedRange(args, A) {
   };
 }
 
-function cover(item, size = 140) {
-  return sleeve(item.name, item.artist || item.name, { size, kind: item.artist ? 'album' : 'artist' });
+function cover(item, size = 140, priority = false) {
+  return sleeve(item.name, item.artist || item.name, { size, priority, kind: item.artist ? 'album' : 'artist' });
 }
 
 function empty(ctx, title, copy, period) {
@@ -63,9 +64,9 @@ function empty(ctx, title, copy, period) {
 }
 
 function yearNav(ctx, current) {
-  return `<nav class="history-years" aria-label="Years in your listening history">
-    ${ctx.A.years.map(({ y }) => `<a href="${historyHref(ctx.pid, periodOf(y))}"${y === current.y ? ' aria-current="date"' : ''}>${y}</a>`).join('')}
-  </nav>`;
+  return `<label class="history-year-choice"><span>Year</span><select data-history-year aria-label="Choose a year">
+    ${ctx.A.years.slice().reverse().map(({y}) => `<option value="${historyHref(ctx.pid,periodOf(y))}"${y === current.y ? ' selected' : ''}>${y}</option>`).join('')}
+  </select></label>`;
 }
 
 function adjacentMonths(ctx, current) {
@@ -79,56 +80,54 @@ function adjacentMonths(ctx, current) {
   return `<nav class="history-neighbors" aria-label="Adjacent months with saved plays">${link(recorded[at - 1],'prev')}${link(recorded[at + 1],'next')}</nav>`;
 }
 
-function periodHero(ctx, period, albums, artists, plays) {
-  const picks = albums.length ? albums.slice(0, 3) : artists.slice(0, 3);
-  const first = picks[0];
-  const label = period.m ? months[period.m - 1] : String(period.y);
+function periodHero(ctx, period, artists, plays) {
   const returnLink = period.m
-    ? `<a class="history-back" href="${historyHref(ctx.pid, periodOf(period.y))}">← ${period.y} in music</a>`
-    : '<span class="history-kicker">Listening history</span>';
-  const href = item => item.artist ? albumHref(ctx.pid, item.artist, item.name, period.y, period.m) : artistHref(ctx.pid, item.name);
-  const named = first.artist ? 'album' : 'artist';
-  return `<header class="history-lead">
-    <div class="history-lead-copy">${returnLink}<h2>${label}<span class="history-mark" aria-hidden="true">.</span></h2>
-      <p class="history-totals">${plural(plays, 'recorded play')} · ${plural(artists.length, 'artist')}</p>
-      <p class="history-summary"><a href="${href(first)}">${esc(first.name)}</a>${first.artist ? ` by ${esc(first.artist)}` : ''} had ${plural(first.plays, 'play')} in ${period.label}.</p>
-      <a class="history-text-link" href="${href(first)}">Open ${named} <span aria-hidden="true">↗</span></a>
-    </div>
-    <a class="history-stack" href="${href(first)}" aria-label="Open ${esc(first.name)}">
-      ${picks.slice().reverse().map((item, i) => `<span class="history-jacket" style="--layer:${picks.length - 1 - i}">${cover(item, 280)}</span>`).join('')}
-    </a></header>`;
+    ? `<a class="history-back" href="${historyHref(ctx.pid, periodOf(period.y))}">← All months</a>` : '';
+  return `<header class="history-period"><div class="history-period-tools">${returnLink}${yearNav(ctx,period)}</div><div class="history-period-title"><h2>${esc(period.label)}</h2>
+    <p>${plural(plays, 'recorded play')} · ${plural(artists.length, 'artist')}</p></div></header>`;
 }
 
 function monthShelf(ctx, period) {
   const { A, pid } = ctx;
-  const dataMonths = A.months.filter(m => m.y === period.y);
-  return `<section class="history-chapters"><header class="history-section-head"><h3>Month by month</h3><span>${period.y}</span></header>
-    <ol class="history-months">${months.map((month, idx) => {
-      const m = dataMonths.find(item => item.m === idx);
+  const recorded = new Map(A.months.filter(m => m.y === period.y).map(m => [m.m, m.n]));
+  const peak = Math.max(1, ...recorded.values());
+  return `<nav class="history-calendar" aria-label="Months in ${period.y}">
+    <ol>${months.map((month, idx) => {
+      const plays = recorded.get(idx) || 0;
       const range = periodOf(period.y, idx + 1);
-      if (!m?.n) {
+      if (!plays) {
         const outside = range.to <= A.from || range.from > A.to;
-        return `<li class="history-month history-month-empty"><b>${month.slice(0, 3)}</b><span>${outside ? 'Outside saved dates' : 'No saved plays'}</span></li>`;
+        const label = outside ? 'Outside saved dates' : 'No saved plays';
+        return `<li><span class="history-calendar-empty" aria-label="${month}, ${label}" title="${label}"><b>${month.slice(0,3)}</b><small>—</small></span></li>`;
       }
-      const item = topIn(A, 'albums', range.from, range.to, 1)[0] || { name: m.topArtist };
-      return `<li><a class="history-month" href="${historyHref(pid, range)}" aria-label="Open ${range.label}, ${plural(m.n, 'recorded play')}">
-        <span class="history-month-date">${month.slice(0, 3)}<span aria-hidden="true">↗</span></span>
-        ${cover(item, 130)}<b>${esc(item.name)}</b><small>${plural(m.n, 'play')}</small></a></li>`;
-    }).join('')}</ol></section>`;
+      return `<li><a href="${historyHref(pid,range)}" aria-label="Open ${range.label}, ${plural(plays,'recorded play')}">
+        <b>${month.slice(0,3)}</b><small>${num(plays)}</small><i aria-hidden="true" style="--fill:${Math.round(plays / peak * 100)}%"></i></a></li>`;
+    }).join('')}</ol></nav>`;
 }
 
-function recordShelf(pid, period, albums) {
-  if (!albums.length) return '<p class="history-footnote">These plays have no album titles attached. You can still open the songs below.</p>';
-  const item = album => `<li><a href="${albumHref(pid, album.artist, album.name, period.y, period.m)}">
-    ${cover(album)}<b>${esc(album.name)}</b><span>${esc(album.artist)}</span><small>${plural(album.plays, 'play')}</small></a></li>`;
-  return `<section class="history-records"><header class="history-section-head"><h3>Records in rotation</h3><span>${esc(period.label)}</span></header>
-    <ul class="history-shelf">${albums.slice(0, 6).map(item).join('')}</ul></section>`;
+function recordShelf(pid, period, albums, artists) {
+  const hasAlbums = albums.length > 0;
+  const entries = hasAlbums ? albums : artists.slice(0,6);
+  if (!entries.length) return '';
+  const url = entry => hasAlbums ? albumHref(pid,entry.artist,entry.name,period.y,period.m) : artistHref(pid,entry.name);
+  const lead = entries[0];
+  const periodLabel = period.m ? 'month' : 'year';
+  return `<section class="history-records" aria-label="${hasAlbums ? 'Top albums' : 'Top artists'} in ${esc(period.label)}">
+    <a class="history-feature" href="${url(lead)}">
+      ${cover(lead,400,true)}
+      <span class="history-feature-caption"><small>Most-played ${hasAlbums ? 'album' : 'artist'} this ${periodLabel}</small>
+        <strong>${esc(lead.name)}</strong><span>${lead.artist ? esc(lead.artist)+' · ' : ''}${plural(lead.plays,'play')}</span></span>
+    </a>
+    ${entries.length>1 ? `<div class="history-flips"><h3>Also on repeat</h3><ol start="2">${entries.slice(1).map((entry,index) =>
+      `<li><a href="${url(entry)}"><small>${index+2}</small>${cover(entry,80)}<span><b>${esc(entry.name)}</b>${entry.artist ? `<em>${esc(entry.artist)}</em>` : ''}</span><span class="history-rank-count">${plural(entry.plays,'play')}</span></a></li>`
+    ).join('')}</ol></div>` : ''}
+    ${hasAlbums ? '' : '<p class="history-footnote">These plays have no album titles attached.</p>'}</section>`;
 }
 
 function songRows(pid, tracks, showArtist = true) {
   const row = (track, i) => `<li><a href="${trackHref(pid, track.name, track.artist)}">
     <small>${pad(i + 1)}</small><span><b>${esc(track.name)}</b>${showArtist ? `<em>${esc(track.artist)}</em>` : ''}</span>
-    <span class="history-row-count">${plural(track.plays, 'play')}</span><i aria-hidden="true">↗</i></a></li>`;
+    <span class="history-row-count">${plural(track.plays, 'play')}</span></a></li>`;
   return `<ol class="history-tracks">${tracks.map(row).join('')}</ol>`;
 }
 
@@ -171,18 +170,18 @@ function periodNote(ctx, period, artists, tracks) {
   if (prepared) {
     note = prepared;
     href = hrefFor(ctx.pid, 'year/' + period.y);
-    link = 'Read the year in detail';
+    link = 'Year in review';
   } else if (firstInPeriod) {
-    note = `Your earliest saved play of ${firstInPeriod.name} falls in ${period.label}. You recorded ${plural(firstInPeriod.plays, 'play')} of their music that ${period.m ? 'month' : 'year'}.`;
+    note = `You first played ${firstInPeriod.name} in ${period.label}. By the end of the ${period.m ? 'month' : 'year'}, they had ${plural(firstInPeriod.plays, 'play')} in your history.`;
     href = artistHref(ctx.pid,firstInPeriod.name);
-    link = 'Open ' + firstInPeriod.name;
+    link = firstInPeriod.name;
   } else {
     note = `“${top.name}” by ${top.artist} had ${plural(top.plays, 'recorded play')} in ${period.label}.`;
     href = trackHref(ctx.pid, top.name, top.artist);
-    link = 'Open ' + top.name;
+    link = top.name;
   }
-  return `<aside class="history-liner" data-history-note><span class="history-kicker">Liner note · ${period.label}</span>
-    <p>${esc(note)}</p><small>${prepared ? 'AI note from your recorded plays' : 'From your recorded plays'}</small>
+  return `<aside class="history-liner" data-history-note><span class="history-kicker">Liner note</span>
+    <p>${esc(note)}</p><small>${prepared ? 'AI interpretation' : ''}</small>
     <a href="${href}">${esc(link)} ↗</a></aside>`;
 }
 
@@ -192,24 +191,25 @@ export function renderHistory(ctx, args = ctx.args || []) {
   const { period, compare } = selectedRange(args, A);
   if (!period) return empty(ctx, 'Choose a year from your history', 'This date could not be opened.', periodOf(A.years.at(-1).y));
   const count = listeningCount(A, period);
-  const nav = yearNav(ctx, period);
-  if (!count) return `<div class="history-page">${nav}${empty(ctx, period.label, 'There are no saved plays for this period.', periodOf((A.years.find(y=>y.y===period.y)||A.years.at(-1)).y))}</div>`;
+  if (!count) return `<div class="history-page">${yearNav(ctx,period)}${empty(ctx, period.label, 'There are no saved plays for this period.', periodOf((A.years.find(y=>y.y===period.y)||A.years.at(-1)).y))}</div>`;
   const albums = topIn(A, 'albums', period.from, period.to, 6);
   const artists = topIn(A, 'artists', period.from, period.to, Infinity);
   const tracks = topIn(A, 'tracks', period.from, period.to, 10);
   const dated = A.rows[lowerBound(A.rows,period.from)].t;
   const last = A.rows[lowerBound(A.rows,period.to)-1].t;
-  return `<article class="history-page">${nav}${periodHero(ctx,period,albums,artists,count)}
+  return `<article class="history-page">${periodHero(ctx,period,artists,count)}
     ${period.m ? adjacentMonths(ctx,period) : monthShelf(ctx,period)}
-    ${recordShelf(pid,period,albums)}
-    <div class="history-evidence"><section><header class="history-section-head"><h3>Songs on repeat</h3></header>${songRows(pid,tracks)}</section>
-    <div>${periodNote(ctx,period,artists,tracks)}<p class="history-footnote">Saved plays in this period run from ${fullDate(dated)} to ${fullDate(last)}. Gaps in the source can leave plays out.</p></div></div>
+    ${recordShelf(pid,period,albums,artists)}
+    <div class="history-evidence"><section><header class="history-section-head"><h3>Top tracks</h3></header>${songRows(pid,tracks)}</section>
+    <div>${periodNote(ctx,period,artists,tracks)}<p class="history-footnote">First play on file · ${fullDate(dated)}<br>Last play on file · ${fullDate(last)}</p></div></div>
     ${comparison(ctx,period,compare)}</article>`;
 }
 
 export function bindHistory(ctx) {
   const root = document.querySelector('#tab .history-page');
   if (!root) return;
+  const year = root.querySelector('[data-history-year]');
+  year?.addEventListener('change', () => { location.hash = year.value; });
   const form = root.querySelector('[data-history-compare]');
   if (root.querySelector('.history-comparison')) requestAnimationFrame(() => {
     if (!root.isConnected) return;
@@ -237,10 +237,10 @@ export function bindHistory(ctx) {
   }).then(note => {
     if (!box.isConnected || ctx.signal?.aborted || !note.trim()) return;
     box.querySelector('p').textContent = note;
-    box.querySelector('small').textContent = 'AI note from your recorded plays';
+    box.querySelector('small').textContent = 'AI interpretation';
     const anchor = box.querySelector('a');
     anchor.href = artistHref(ctx.pid,artists[0].name);
-    anchor.textContent = 'Open ' + artists[0].name + ' ↗';
+    anchor.textContent = artists[0].name + ' →';
   }).catch(() => {});
 }
 
@@ -262,17 +262,18 @@ export function renderAlbum(ctx, args = ctx.args || []) {
   }
   const back = period ? historyHref(pid,period) : hrefFor(pid,'top');
   if (!plays.length) return `<section class="history-page history-empty"><h2>${esc(album)}</h2><p>No counted plays of this album by ${esc(artist)}${period ? ' in ' + period.label : ''}.</p><a href="${back}">← ${period?.label ?? 'Library'}</a></section>`;
+  const releaseURL = catalogueSource('album',album,artist);
   const tracks = [...counts].sort((a,b)=>b[1]-a[1]).map(([name,n])=>({name,artist,plays:n}));
   return `<article class="history-page history-album">
     <a class="history-back" href="${back}">← ${period?.label ?? 'Library'}</a>
-    <header class="history-album-hero">${cover({name:album,artist},240)}
-    <div><span class="history-kicker">Album · ${period?.label ?? 'All saved listening'}</span>
+    <header class="history-album-hero">${cover({name:album,artist},480,true)}
+    <div>${period ? '' : '<span class="history-kicker">All time</span>'}
       <h2>${esc(album)}</h2><a class="history-album-artist" href="${artistHref(pid,artist)}">${esc(artist)}</a>
       <p>${plural(plays.length,'recorded play')} · ${plural(tracks.length,'track')}</p>
-      <a class="history-text-link" href="https://open.spotify.com/search/${enc(artist+' '+album)}" target="_blank" rel="noopener">Find on Spotify ↗</a>
+      <div class="history-album-links">${releaseURL ? `<a class="history-text-link" href="${releaseURL}" target="_blank" rel="noopener">Listen on Deezer ↗</a>` : ''}<a class="history-text-link" href="https://open.spotify.com/search/${enc(artist+' '+album)}" target="_blank" rel="noopener">Find on Spotify ↗</a></div>
     </div></header>
-    <div class="history-evidence"><section><header class="history-section-head"><h3>Tracks you played</h3></header>${songRows(pid,tracks,false)}</section>
-    <aside class="history-liner"><span class="history-kicker">Recorded listening</span><dl><dt>First play ${period ? 'this period' : 'in your history'}</dt><dd>${fullDate(plays[0].t)}</dd>
-      <dt>Latest play ${period ? 'this period' : 'in your history'}</dt><dd>${fullDate(plays.at(-1).t)}</dd></dl>
-      ${period ? `<a href="${albumHref(pid,artist,album)}">All plays of this album ↗</a>` : ''}</aside></div></article>`;
+    <div class="history-evidence"><section><header class="history-section-head"><h3>Track list</h3></header>${songRows(pid,tracks,false)}</section>
+    <aside class="history-liner"><h3>Listening dates</h3><dl><dt>First play</dt><dd>${fullDate(plays[0].t)}</dd>
+      <dt>Last play</dt><dd>${fullDate(plays.at(-1).t)}</dd></dl>
+      ${period ? `<a href="${albumHref(pid,artist,album)}">See all-time plays →</a>` : ''}</aside></div></article>`;
 }

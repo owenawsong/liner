@@ -3,6 +3,7 @@
 // genres, origin and start year (1 request a second). Both are fetched slowly in
 // the background and every result is remembered, so each lookup happens once.
 import { $$, idb, wait } from './ui.js';
+import { artIdentity, cataloguePicture, noteImageFailure, usableImage } from './release-art.js';
 import { isLive as lastfmConfigured, searchArtists } from './sources/lastfm.js';
 
 const mem = new Map();
@@ -79,16 +80,28 @@ async function fetchArt(kind, name, artist) {
   const term = encodeURIComponent(`${artist} ${name}`);
   const entity = kind === 'track' ? 'song' : 'album';
   const d = await getJSON(`https://itunes.apple.com/search?term=${term}&entity=${entity}&limit=8`);
-  const hits = (d.results || []).filter((x) => same(x.artistName, artist));
-  const pick = kind === 'album' ? hits.find((x) => same(x.collectionName, name)) : hits.find((x) => same(x.trackName, name));
-  return pick ? big(pick.artworkUrl100) : '';
+  return storeArtwork(d.results || [], kind, name, artist);
 }
 
-export const artKey = (kind, name, artist = '') => `art2:${kind}:${norm(artist)}|${norm(name)}`;
+export function storeArtwork(results, kind, name, artist) {
+  const creator = artIdentity(artist), title = artIdentity(name);
+  if (!creator || !title || !['album', 'track'].includes(kind)) return '';
+  const match = results.find(entry => artIdentity(entry.artistName) === creator
+    && artIdentity(kind === 'album' ? entry.collectionName : entry.trackName) === title);
+  if (!match?.artworkUrl100) return '';
+  try {
+    const url = new URL(match.artworkUrl100);
+    return url.protocol === 'https:' && !url.username && !url.password && url.hostname.endsWith('.mzstatic.com') ? big(url.href) : '';
+  } catch { return ''; }
+}
 
+export const artKey = (kind, name, artist = '') => `art3:${kind}:${JSON.stringify([artIdentity(artist), artIdentity(name)])}`;
 export function cachedArt(kind, name, artist) {
-  const v = mem.get(artKey(kind, name, artist));
-  return typeof v === 'string' ? v : undefined;
+  const known = cataloguePicture(kind, name, artist);
+  if (usableImage(known)) return known;
+  const cached = mem.get(artKey(kind, name, artist));
+  if (!cached || cached.until <= Date.now()) return undefined;
+  return !cached.url || usableImage(cached.url) ? cached.url : undefined;
 }
 
 // Liner's own /api/art looks up to 40 pictures on Deezer in one request, with real
@@ -97,23 +110,32 @@ let batch = [];
 let batchTimer = 0;
 let apiOk = location.protocol === 'https:' || ['127.0.0.1', 'localhost'].includes(location.hostname);
 
-function flush() {
+let fetchingBatch = false;
+function scheduleBatch() {
+  if (batch.length && !fetchingBatch && !batchTimer) batchTimer = setTimeout(flush, 30);
+}
+
+async function flush() {
+  batchTimer = 0;
+  fetchingBatch = true;
   const jobs = batch.splice(0, 40);
-  if (batch.length) batchTimer = setTimeout(flush, 0); else batchTimer = 0;
-  const q = JSON.stringify(jobs.map((j) => j.item));
+  const q = JSON.stringify(jobs.map(job => job.item));
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 12000);
-  fetch(`/api/art?q=${encodeURIComponent(q)}`, { signal: ctrl.signal })
-    .then((r) => { if (r.status === 404) apiOk = false; if (!r.ok) throw new Error(String(r.status)); return r.json(); })
-    .then((d) => jobs.forEach((j, i) => j.done(d.results?.[i] ?? null)))
-    .catch(() => jobs.forEach((j) => j.done(undefined)))
-    .finally(() => clearTimeout(timer));
+  try {
+    const response = await fetch(`/api/art?q=${encodeURIComponent(q)}`, { signal: ctrl.signal });
+    if (response.status === 404 || response.headers.get('content-type')?.includes('text/html')) apiOk = false;
+    if (!response.ok || !apiOk) throw new Error('Artwork lookup unavailable');
+    const data = await response.json();
+    jobs.forEach((job, i) => job.done(data.results?.[i] ?? undefined));
+  } catch { jobs.forEach(job => job.done(undefined)); }
+  finally { clearTimeout(timer); fetchingBatch = false; scheduleBatch(); }
 }
 
 function viaApi(item) {
-  return new Promise((done) => {
+  return new Promise(done => {
     batch.push({ item, done });
-    if (!batchTimer) batchTimer = setTimeout(flush, 30);
+    scheduleBatch();
   });
 }
 
@@ -123,18 +145,24 @@ function viaItunes(kind, name, artist, front) {
 
 export function art(kind, name, artist = '', front = false) {
   const key = artKey(kind, name, artist);
-  if (mem.has(key)) return Promise.resolve(mem.get(key));
+  const hit = cachedArt(kind, name, artist);
+  if (hit !== undefined) return Promise.resolve(hit);
   if (inflight.has(key)) return inflight.get(key);
-  const p = (async () => {
+  const pending = (async () => {
+    if (!loaded) {
+      await loading;
+      const saved = cachedArt(kind, name, artist);
+      if (saved !== undefined) return saved;
+    }
     let url = apiOk ? await viaApi([kind, name, artist]) : undefined;
-    // Deezer found nothing, or the API is down: try iTunes before giving up.
-    if (!url && kind !== 'artist') url = await viaItunes(kind, name, artist, front);
-    if (url !== null && url !== undefined) { mem.set(key, url); save(); }
-    inflight.delete(key);
-    return url || '';
-  })();
-  inflight.set(key, p);
-  return p;
+    if (!usableImage(url) && kind !== 'artist') url = await viaItunes(kind, name, artist, front);
+    if (caching && (usableImage(url) || url === '')) {
+      mem.set(key, { url, until: Date.now() + (url ? 30 : 1) * 864e5 }); save();
+    }
+    return usableImage(url) ? url : '';
+  })().finally(() => inflight.delete(key));
+  inflight.set(key, pending);
+  return pending;
 }
 
 // Load covers near the viewport so long profiles don't queue hundreds at once.
@@ -153,9 +181,19 @@ function startArt(el) {
   const [kind, name, artist] = JSON.parse(el.dataset.art);
   const hit = cachedArt(kind, name, artist);
   if (hit !== undefined) { apply(el, hit); return; }
-  art(kind, name, artist).then((url) => {
-    $$('[data-art]').forEach((x) => { if (x.dataset.art === el.dataset.art) apply(x, url); });
-  });
+  art(kind, name, artist).then(url => { if (el.isConnected) apply(el, url); });
+}
+
+export function retryArtwork(image) {
+  const holder = image.closest('.sleeve[data-art]');
+  if (!holder) return;
+  const failed = image.currentSrc || image.src;
+  noteImageFailure(failed);
+  if (holder.dataset.artRetry) { holder.dataset.artState = 'missing'; return; }
+  holder.dataset.artRetry = '1';
+  delete holder.dataset.applied;
+  delete holder.dataset.done;
+  startArt(holder);
 }
 
 export async function hydrate(root = document) {
@@ -169,12 +207,14 @@ export async function hydrate(root = document) {
   }
 }
 function apply(el, url) {
-  if (!url || el.dataset.applied) return;
+  if (!url) { el.dataset.artState = 'missing'; return; }
+  if (el.dataset.applied) return;
   el.dataset.applied = '1';
   const img = new Image();
   img.alt = '';
   img.decoding = 'async';
-  img.onload = () => { el.append(img); requestAnimationFrame(() => img.classList.add('in')); };
+  img.onload = () => { el.dataset.artState = 'ready'; img.classList.add('in'); };
+  el.append(img);
   img.src = url;
 }
 

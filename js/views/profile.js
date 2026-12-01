@@ -13,7 +13,8 @@ import { evolutionView } from './evolution.js';
 import { patternsView } from './patterns.js';
 import { discoverView } from './discover.js';
 import { evolution } from '../evolution.js';
-import { demoRecent, DEMO_USER } from '../sources/demo.js';
+import { pairedRecord, underplayedAlbum } from '../underplayed.js';
+import { revisitRecord } from '../discovery.js';
 import * as lastfm from '../sources/lastfm.js';
 import * as spotify from '../sources/spotify.js';
 import { preparedProfile, startPreparation, watchPreparation, preparationStatus } from '../preparation.js';
@@ -73,9 +74,10 @@ export async function renderProfile({ pid, source, name, tab = 'overview', args 
   if (ctrl.signal.aborted) return;
   if (A && !ctx.prepared) startPreparation(ctx);
   const current = tab === 'album' && args[2] ? 'history' : DETAIL[tab] || tab;
+  const detailView = ['album','artist','song','year'].includes(tab) || (tab === 'history' && args.length > 0);
   view().innerHTML = `
-    <div class="wrap">${header(ctx)}</div>
-    ${profileNavHTML(pid,current)}
+    ${detailView ? `<div class="wrap record-context"><a href="${hrefFor(pid)}">${esc(p.user.display)}</a></div>` : `<div class="wrap">${header(ctx)}</div>`}
+    ${profileNavHTML(pid,current,!detailView)}
     ${p.saved ? '<div class="wrap" id="profile-freshness" role="status"></div>' : ''}
     <div class="wrap" id="sync-banner" aria-live="polite"></div>
     <div class="wrap fade-in" id="tab"></div>`;
@@ -155,7 +157,8 @@ function demoProfile(A) {
   const rows=A?.rows||[];
   const today = rows.length - lowerBound(rows, new Date().setHours(0, 0, 0, 0));
   const week = rows.length - lowerBound(rows, now - 7 * DAY);
-  return { source: 'demo', simulated: false, user: { ...DEMO_USER, playcount: A?.plays||0 }, recent: demoRecent(20), today, week };
+  const recent = rows.slice(-20).reverse().map(r => ({name:r.track, artist:r.artist, album:r.album, t:r.t}));
+  return { source:'demo', simulated:false, user:{name:'sample', display:'Sample library', image:'', since:A?.from, playcount:rows.length}, recent, today, week };
 }
 function fileProfile(archive) {
   const ex = archive.export;
@@ -186,17 +189,18 @@ function header({ p, A, source, pid }) {
   if (total) bits.push(`<span>${num(total)} plays</span>`);
   const since = A?.from || u.since;
   if (since) bits.push(`<span>${new Date(since).getFullYear()}${A && new Date(A.to).getFullYear() !== new Date(since).getFullYear() ? `—${new Date(A.to).getFullYear()}` : ''}</span>`);
-  bits.push(sourceBadge(p));
+  if (source === 'demo') bits.push('<span>Sample listening data</span>');
+  else bits.push(sourceBadge(p));
   return `<header class="phead profile-identity" id="phead">
-    ${avatar(u.display, store.get(`liner.avatar:${pid}`) || u.image, 40)}
+    ${source === 'demo' ? '' : avatar(u.display, store.get(`liner.avatar:${pid}`) || u.image, 40)}
     <div class="phead__body"><h1>${esc(u.display)}</h1><div class="phead__meta">${bits.join('')}</div></div>
-    <div class="phead__side"><a class="record-data-link" href="${hrefFor(pid, 'data')}">Manage record</a><span id="pill">${pill(p)}</span>${source === 'lastfm' || source === 'listenbrainz' ? `<a class="btn btn--line btn--sm" href="#/compare/${source}/${encodeURIComponent(p.user.name)}">Compare</a>` : ''}${A ? '<div id="search"></div>' : ''}</div>
+    <div class="phead__side"><a class="record-data-link" href="${hrefFor(pid, 'data')}">Data settings</a><span id="pill">${pill(p)}</span>${source === 'lastfm' || source === 'listenbrainz' ? `<a class="btn btn--line btn--sm" href="#/compare/${source}/${encodeURIComponent(p.user.name)}">Compare</a>` : ''}${A ? '<div id="search"></div>' : ''}</div>
   </header>`;
 }
 const pill = (p) => (p.recent?.[0]?.nowPlaying ? `<span class="chip chip--good"><span class="dot dot--live"></span>Listening now</span>` : '');
 
 function banner({ p, source }) {
-  if (source === 'demo') return `<div class="profile-demo-note"><span>Demo record · example listening history</span><a href="#/start">Make it yours ↗</a></div>`;
+  if (source === 'demo') return '';
   if (p.simulated) return `<div class="banner banner--warn"><span>Last.fm is in simulated mode, so these numbers are made up. Add a free API key in Settings for ${esc(p.user.name)}'s real stats.</span><button type="button" class="link" data-settings>Open Settings</button></div>`;
   if (p.hidden) return `<div class="banner banner--warn"><span>This profile hides its recent listening, so live stats are off. Turn off "Hide recent listening" in <a href="https://www.last.fm/settings/privacy" target="_blank" rel="noopener">Last.fm privacy settings</a>.</span></div>`;
   return '';
@@ -205,7 +209,7 @@ function banner({ p, source }) {
 /* ---------- Overview ---------- */
 export function overviewHTML(ctx) {
   const { p, A, pid, source } = ctx;
-  const liveSource = source !== 'file';
+  const liveSource = source !== 'file' && source !== 'demo';
   const parts = [];
   if (A && !ctx.preview) {
     parts.push(`<div class="overview-guide c-12">${rotationHTML(ctx)}</div>`);
@@ -213,7 +217,7 @@ export function overviewHTML(ctx) {
     parts.push(`<section class="panel c-7" id="now">${nowHTML(p)}</section>`);
     parts.push(`<section class="panel c-5">${countsHTML(p, A)}</section>`);
   }
-  const topLabel = p.saved ? 'Latest 7 saved days' : source === 'file' ? 'All time' : source === 'spotify' ? 'Last 4 weeks' : 'Last 7 days';
+  const topLabel = p.saved || source === 'demo' ? 'Last 7 recorded days' : source === 'file' ? 'All time' : source === 'spotify' ? 'Last 4 weeks' : 'Last 7 days';
   parts.push(`<section class="panel c-5"><div class="panel__head"><h2>Top 10 artists</h2><span class="label" id="top-label">${topLabel}</span></div><div id="top-artists">${ctx.topArtists ? rankList(ctx.topArtists.slice(0, 10), { link: ctx.L?.rank }) : loadingRows()}</div></section>`);
   if (liveSource) parts.push(`<section class="panel c-7"><div class="panel__head"><h2>Latest 10 songs</h2><span class="label" id="recent-period">${p.saved ? 'Saved plays' : source === 'listenbrainz' ? 'Updates every few minutes' : 'Live'}</span></div><div id="recent">${trackRows(p.recent, 10, ctx.L?.track)}</div></section>`);
   else parts.push(`<section class="panel c-7"><div class="panel__head"><h2>Latest 10 songs</h2><span class="label">Saved plays</span></div>${trackRows((A?.rows || []).slice(-10).reverse().map(r => ({...r,name:r.track})),10,ctx.L?.track)}</section>`);
@@ -232,51 +236,64 @@ export function overviewHTML(ctx) {
   if (A && ctx.L?.song) parts.push(onThisDay(A, ctx.L));
   if(A&&!ctx.preview)parts.push(`<details class="overview-deeper c-12"><summary>Your listening eras <span>＋</span></summary><div class="grid">${storyPanel(ctx)}</div></details>`);
   if (A?.insights.length) {
-    parts.push(`<details class="overview-deeper c-12"><summary>More details from your listening <span>＋</span></summary><a class="link link--quiet" href="${hrefFor(pid, 'insights')}">Explore all ${A.insights.length} findings ${icon.arrow}</a>
+    parts.push(`<details class="overview-deeper c-12"><summary>More listening stats <span>＋</span></summary><a class="link link--quiet" href="${hrefFor(pid, 'insights')}">Explore all ${A.insights.length} findings ${icon.arrow}</a>
       <div class="insights">${A.insights.slice(0, 3).map((x) => insightCard(x, false)).join('')}</div></details>`);
   }
   return `${ctx.preview ? '' : banner(ctx)}<div class="grid overview-page">${parts.join('')}</div>`;
 }
 
-function rotationHTML(ctx) {
-  const {A,L}=ctx, end=A.to+1, from=Math.max(A.from,end-30*DAY);
-  const artists=topIn(A,'artists',from,end,3), albums=topIn(A,'albums',from,end,3),total=A.rows.length-lowerBound(A.rows,from);
-  const leader=artists[0],picks=albums.length?albums:artists.map(a=>({...a,artist:a.name,artistOnly:true}));
-  const shortHistory=end-A.from<30*DAY;
+export function rotationHTML(ctx) {
+  const { A, L, pid } = ctx;
+  const end = A.to + 1;
+  const from = Math.max(A.from, end - 30 * DAY);
+  const albums = topIn(A, 'albums', from, end, 4);
+  const leader = albums[0] || topIn(A, 'artists', from, end, 1)[0];
+  if (!leader) return '';
+  const isAlbum = albums.length > 0;
+  const artist = isAlbum ? leader.artist : leader.name;
+  const url = isAlbum ? albumHref(pid, artist, leader.name) : L.artist(artist);
   const tracks = new Map();
-  if (leader) {
-    for (let i = lowerBound(A.rows, from); i < A.rows.length; i++) {
-      const row = A.rows[i];
-      if (row.artist === leader.name) tracks.set(row.track, (tracks.get(row.track) || 0) + 1);
+  for (let i = lowerBound(A.rows, from); i < A.rows.length; i++) {
+    const row = A.rows[i];
+    if (row.artist === artist && (!isAlbum || row.album === leader.name)) {
+      tracks.set(row.track, (tracks.get(row.track) || 0) + 1);
     }
   }
-  const favorites = [...tracks].sort((a,b) => b[1]-a[1]).slice(0,5);
-  return `<section class="guide-hero" aria-labelledby="guide-title"><div class="guide-hero__copy"><span class="guide-eyebrow">${fullDate(from)} – ${fullDate(A.to)}</span>
-    <h2 id="guide-title">${leader?`${leader.plays>1?'You keep coming back to':'In your mix:'}<br><a href="${L.artist(leader.name)}">${esc(leader.name)}.</a>`:'Your music starts here.'}</h2>
-    <p>${leader?`<b>${num(leader.plays)} of your ${num(total)} plays</b> ${shortHistory?'in this saved history':'in the latest 30 days of your saved history'} were ${esc(leader.name)}${leader.name.endsWith('s')?'’':'’s'}. ${artists[1]?`${esc(artists[1].name)}${artists[2]?` and ${esc(artists[2].name)}`:''} also ${artists[2]?'feature':'features'} in your top three.`:''}`:'As your listening grows, this page will show what you return to and what is changing.'}</p>
-    <div class="record-actions">${favorites.length ? `<details class="rotation-tracks"><summary>See the tracks</summary><ol>${favorites.map(([name, plays]) => `<li><a href="${L.song(name, leader.name)}">${esc(name)}</a><span>${num(plays)} ${plays === 1 ? 'play' : 'plays'}</span></li>`).join('')}</ol></details>` : ''}<a href="${hrefFor(ctx.pid,'history')}">Open history ↗</a></div>
-    <details class="guide-method"><summary>How plays are counted</summary><p>${fullDate(from)} through ${fullDate(A.to)}. Every counted play has equal weight. These are your latest saved days, which may end before today; earlier history can be missing.</p><a href="${hrefFor(ctx.pid,'data')}">Manage your listening data ↗</a></details></div>
-    <div class="guide-records"><div class="guide-records__head"><span>${albums.length?'Records in your rotation':'In your rotation'}</span><a href="${hrefFor(ctx.pid,'top')}">See your top music ↗</a></div><div class="guide-records__rail">${picks.map(a=>`<a class="guide-record" href="${a.artistOnly?L.artist(a.artist):albumHref(ctx.pid,a.artist,a.name)}">${sleeve(a.name,a.artist,{size:170,kind:a.artistOnly?'artist':'album',round:!!a.artistOnly})}<span><b>${esc(a.name)}</b><small>${a.artistOnly?`${num(a.plays)} plays`:`${esc(a.artist)} · ${num(a.plays)} plays`}</small></span></a>`).join('')}</div></div></section>`;
+  const favorites = [...tracks].sort((a,b) => b[1] - a[1]).slice(0,3);
+  const date = new Intl.DateTimeFormat('en', { year:'numeric', month:'short', day:'numeric' });
+  const dates = date.formatRange(new Date(from), new Date(A.to));
+  const other = albums.slice(1);
+  return `<section class="rotation-feature" aria-labelledby="rotation-title">
+    <header class="rotation-heading"><h2 id="rotation-title">In rotation</h2><span>${esc(dates)}</span></header>
+    <div class="rotation-layout">
+      <a class="rotation-cover" aria-label="${esc(leader.name)}" href="${url}">${sleeve(leader.name,artist,{kind:isAlbum?'album':'artist',size:400,priority:true})}</a>
+      <div class="rotation-credit"><p class="rotation-count">Most-played ${isAlbum?'album':'artist'} · ${num(leader.plays)} ${leader.plays===1?'play':'plays'}</p>
+        <h3><a href="${url}">${esc(leader.name)}</a></h3>
+        ${isAlbum ? `<a class="rotation-by" href="${L.artist(artist)}">${esc(artist)}</a>` : ''}
+        ${favorites.length ? `<ol class="rotation-cuts" aria-label="Most played tracks">${favorites.map(([name, plays]) => `<li><a href="${L.song(name,artist)}">${esc(name)}</a><small>${num(plays)}×</small></li>`).join('')}</ol>` : ''}
+      </div>
+      ${other.length ? `<aside class="rotation-others"><h3>Also on repeat</h3><ol>${other.map(album=>`<li><a href="${albumHref(pid,album.artist,album.name)}">${sleeve(album.name,album.artist,{kind:'album',size:72})}<span><b>${esc(album.name)}</b><small>${esc(album.artist)}</small></span><em>${num(album.plays)}×</em></a></li>`).join('')}</ol><a class="rotation-all" href="${hrefFor(pid,'top/albums')}">All albums →</a></aside>` : ''}
+    </div></section>`;
 }
 
 export function shiftHTML(ctx) {
   const E=evolution(ctx.A,ctx.A.to+1),supported=E.total>=30&&E.previous>=30&&ctx.A.to-ctx.A.from>=178*DAY;
   if(!supported){
     const recent=topIn(ctx.A,'artists',E.from,E.now+1,3);
-    return `<section class="guide-change" id="overview-change"><div class="opening-caption"><span>Your listening is taking shape</span><a href="${hrefFor(ctx.pid,'top')}">Your top music ↗</a></div><h2 tabindex="-1">Getting to know your music.</h2><p>These are the artists you have played most in your latest saved listening. A longer history will show what is changing.</p><ol class="guide-recent-artists">${recent.map(a=>`<li><a href="${ctx.L.artist(a.name)}">${sleeve(a.name,a.name,{size:32,kind:'artist',round:true})}<b>${esc(a.name)}</b><span>${num(a.plays)} plays</span></a></li>`).join('')}</ol><details class="guide-method"><summary>When does a comparison become available?</summary><p>We need history covering two 90-day periods, with at least 30 counted plays in each. A missing earlier period is not counted as zero listening.</p></details></section>`;
+    return `<section class="guide-change" id="overview-change"><div class="opening-caption"><span>Recent artists</span><a href="${hrefFor(ctx.pid,'top')}">Your top music ↗</a></div><h2 tabindex="-1">Most played recently</h2><p>Recorded plays in the latest period.</p><ol class="guide-recent-artists">${recent.map(a=>`<li><a href="${ctx.L.artist(a.name)}">${sleeve(a.name,a.name,{size:32,kind:'artist',round:true})}<b>${esc(a.name)}</b><span>${num(a.plays)} plays</span></a></li>`).join('')}</ol><details class="guide-method"><summary>When does a comparison become available?</summary><p>We need history covering two 90-day periods, with at least 30 counted plays in each. A missing earlier period is not counted as zero listening.</p></details></section>`;
   }
   const rows=E.rising.slice(0,3),lead=rows[0];
-  if(!lead)return `<section class="guide-change" id="overview-change"><div class="opening-caption"><span>Your listening over time</span><a href="${hrefFor(ctx.pid,'evolution')}">Compare the periods ↗</a></div><h2 tabindex="-1">No clear rise stands out.</h2><p>No artist with at least five plays increased their listening share across these two 90-day periods.</p><span class="change-snapshot__basis">${num(E.previous)} total plays before, ${num(E.total)} lately · ending ${fullDate(ctx.A.to)}</span></section>`;
+  if(!lead)return `<section class="guide-change" id="overview-change"><div class="opening-caption"><span>Your listening over time</span><a href="${hrefFor(ctx.pid,'evolution')}">Compare the periods ↗</a></div><h2 tabindex="-1">Artist shares held steady</h2><p>No artist with at least five plays increased their listening share across these two 90-day periods.</p><span class="change-snapshot__basis">${num(E.previous)} total plays before, ${num(E.total)} lately · ending ${fullDate(ctx.A.to)}</span></section>`;
   const max=Math.max(.01,...rows.flatMap(r=>[r.share,r.priorShare]));
-  return `<section class="guide-change" id="overview-change"><div class="opening-caption"><span>One thing that changed</span><a href="${hrefFor(ctx.pid,'evolution')}">Your taste over time ↗</a></div><div class="guide-change__title">${lead?sleeve(lead.name,lead.name,{size:44,kind:'artist',round:true}):''}<h2 tabindex="-1">${lead?`${esc(lead.name)} moved into focus.`:'Your next chapter is taking shape.'}</h2></div>
-    ${lead?`<p>You gave them a bigger place in your listening.</p><div class="change-snapshot" aria-label="${esc(lead.name)} share and plays across two equal 90-day periods"><div><span>Previous 90 days</span><b>${(lead.priorShare*100).toFixed(1)}<small>%</small></b><i><em style="width:${lead.priorShare*100}%"></em></i><strong>${num(lead.before)} plays</strong></div><span class="change-snapshot__arrow" aria-hidden="true">→</span><div><span>Latest 90 days</span><b>${(lead.share*100).toFixed(1)}<small>%</small></b><i><em style="width:${lead.share*100}%"></em></i><strong>${num(lead.plays)} plays</strong></div></div><span class="change-snapshot__basis">Share of all your listening in each period</span>
+  return `<section class="guide-change" id="overview-change"><div class="opening-caption"><span>Listening share</span><a href="${hrefFor(ctx.pid,'evolution')}">Your taste over time ↗</a></div><div class="guide-change__title">${lead?sleeve(lead.name,lead.name,{size:44,kind:'artist',round:true}):''}<h2 tabindex="-1">${lead?`${esc(lead.name)}`:'Your next chapter is taking shape.'}</h2></div>
+    ${lead?`<p>A larger share of your plays went to this artist.</p><div class="change-snapshot" aria-label="${esc(lead.name)} share and plays across two equal 90-day periods"><div><span>Previous 90 days</span><b>${(lead.priorShare*100).toFixed(1)}<small>%</small></b><i><em style="width:${lead.priorShare*100}%"></em></i><strong>${num(lead.before)} plays</strong></div><span class="change-snapshot__arrow" aria-hidden="true">→</span><div><span>Latest 90 days</span><b>${(lead.share*100).toFixed(1)}<small>%</small></b><i><em style="width:${lead.share*100}%"></em></i><strong>${num(lead.plays)} plays</strong></div></div><span class="change-snapshot__basis">Share of all your listening in each period</span>
       <details class="guide-change__more"><summary>The comparison & other rising artists <span>＋</span></summary><p>Two equal 90-day periods ending ${fullDate(ctx.A.to)}: ${num(E.previous)} total plays before, ${num(E.total)} lately. Percentages account for how much you listened in each period.</p><div class="shift-legend"><span><i></i>Previous 90 days</span><span><i></i>Latest 90 days</span></div><div class="shift-artists">${rows.map(r=>`<a class="shift-artist" href="${ctx.L.artist(r.name)}">${sleeve(r.name,r.name,{size:32,kind:'artist',round:true})}<div><b>${esc(r.name)}</b><span><i style="width:${r.priorShare/max*100}%"></i><small>${(r.priorShare*100).toFixed(1)}%</small></span><span><i style="width:${r.share/max*100}%"></i><small>${(r.share*100).toFixed(1)}%</small></span></div></a>`).join('')}</div></details>`:'<p>Keep listening to build two comparable periods. Changes use the plays you have saved, rather than guessed moods.</p>'}</section>`;
 }
 
 function overviewOpening(ctx) {
   const E=evolution(ctx.A,ctx.A.to+1);
   const interesting=selectFindings(recordEvidence(ctx.A),{limit:1,excludeArtists:E.rising.slice(0,3).map(a=>a.name),excludeFamilies:['personal-change']})[0];
-  return `<div class="overview-guide c-12"><div class="guide-next">${shiftHTML(ctx)}<section class="opening-pick" id="overview-pick"><div class="opening-caption"><span>Your next listen</span></div><p class="faint">Your listening selection is being prepared.</p><a href="${hrefFor(ctx.pid,'discover')}">Browse Discover ↗</a></section></div>${interesting?`<details class="guide-closer"><summary><span>Elsewhere in your listening</span><b>${esc(interesting.title.replace('supported years','years of listening'))}</b><i>＋</i></summary>${findingHTML(ctx,interesting,{compact:true})}</details>`:''}</div>`;
+  return `<div class="overview-guide c-12"><div class="guide-next">${shiftHTML(ctx)}<section class="opening-pick" id="overview-pick"><div class="opening-caption"><span>Your next listen</span></div><p class="faint">Loading your pick…</p><a href="${hrefFor(ctx.pid,'discover')}">Browse Discover ↗</a></section></div>${interesting?`<details class="guide-closer"><summary><span>Another finding</span><b>${esc(interesting.title.replace('supported years','years of listening'))}</b><i>＋</i></summary>${findingHTML(ctx,interesting,{compact:true})}</details>`:''}</div>`;
 }
 
 async function bindStartingRecord(ctx) {
@@ -285,11 +302,11 @@ async function bindStartingRecord(ctx) {
     const taste=await getTaste(ctx.pid),edition=Number(store.get(`liner.discover.edition:${ctx.pid}`)||0);
     const starts=await savedStartingRecords(ctx.pid,ctx.A,taste,edition);
     if(!root.isConnected||ctx.signal?.aborted)return;
-    const start=starts?.current||starts?.explore||starts?.revisit;
-    if(!start){root.innerHTML=`<div class="opening-caption"><span>WHAT TO PLAY NEXT</span></div><h3>${ctx.prepared?'Find your next record':'Your selection is being prepared'}</h3><p>Follow the music you have been returning to, or revisit an older favorite.</p><a href="${hrefFor(ctx.pid,'discover')}">Open Discover ↗</a>`;return;}
+    const start=starts?.current || starts?.explore || starts?.revisit || revisitRecord(ctx.A,taste) || underplayedAlbum(ctx.A,taste,edition) || pairedRecord(ctx.A,taste,edition);
+    if(!start){root.innerHTML=`<div class="opening-caption"><span>WHAT TO PLAY NEXT</span></div><h3>No pick yet</h3><p>Try another selection in Discover.</p><a href="${hrefFor(ctx.pid,'discover')}">Open Discover ↗</a>`;return;}
     const record=start.album||start.track,name=record?.name||start.artist;
     const query=`${start.artist} ${record?.name||''}`;
-    root.innerHTML=`<div class="opening-caption"><span>${start.recorded?'AN OLDER FAVORITE':'WHAT TO PLAY NEXT'}</span><a href="${hrefFor(ctx.pid,'discover')}">More picks ↗</a></div><div class="opening-pick__record">${sleeve(name,start.artist,{size:100,kind:start.album?'album':start.track?'track':'artist'})}<div><h3>${esc(name)}</h3><span>${esc(start.artist)}</span><a class="link" href="https://open.spotify.com/search/${encodeURIComponent(query)}" target="_blank" rel="noopener">Find on Spotify ↗</a></div></div><p>${esc(start.reason)}</p>${start.track&&start.album?`<small>Or try “${esc(start.track.name)}”</small>`:''}`;
+    root.innerHTML=`<div class="opening-caption"><span>${start.recorded?'FROM YOUR LIBRARY':'WHAT TO PLAY NEXT'}</span><a href="${hrefFor(ctx.pid,'discover')}">More picks ↗</a></div><div class="opening-pick__record">${sleeve(name,start.artist,{size:100,kind:start.album?'album':start.track?'track':'artist'})}<div><h3>${esc(name)}</h3><span>${esc(start.artist)}</span><a class="link" href="https://open.spotify.com/search/${encodeURIComponent(query)}" target="_blank" rel="noopener">Find on Spotify ↗</a></div></div><p>${esc(start.reason)}</p>${start.track&&start.album?`<small>Or try “${esc(start.track.name)}”</small>`:''}`;
     hydrate(root);
   }catch{if(root.isConnected)root.innerHTML=`<div class="opening-caption"><span>WHAT TO PLAY NEXT</span></div><h3>Choose your next record</h3><a href="${hrefFor(ctx.pid,'discover')}">Open Discover ↗</a>`;}
 }
@@ -299,7 +316,7 @@ function overview(ctx) {
   if (ctx.p.saved) {
     ctx.topArtists = A ? topIn(A, 'artists', A.to + 1 - 7 * DAY, A.to + 1) : [];
   } else if (source === 'demo' || source === 'file') {
-    ctx.topArtists = A ? source === 'demo' ? topIn(A, 'artists', Date.now() - 7 * DAY) : topIn(A, 'artists') : [];
+    ctx.topArtists = A ? source === 'demo' ? topIn(A, 'artists', A.to + 1 - 7 * DAY, A.to + 1) : topIn(A, 'artists') : [];
   }
   $('#tab').innerHTML = overviewHTML(ctx);
   if(A)bindStartingRecord(ctx);
@@ -337,7 +354,7 @@ function nowHTML(p) {
   const head = `<div class="panel__head"><h2>${p.saved ? 'Last saved play' : 'Right now'}</h2><span class="label">${p.saved ? 'Saved on this device' : p.source === 'listenbrainz' ? 'Checks every 30 s' : 'Checks every 15 s'}</span></div>`;
   if (!t) return `${head}<p class="empty">${p.hidden ? 'This profile hides its listening.' : 'Nothing played yet. Play something on Spotify and it shows up here.'}</p>`;
   return `${head}<div class="now">
-    ${sleeve(t.album || t.name, t.artist, { img: t.image, size: 156 })}
+    ${trackSleeve(t, {img:t.image, size:156})}
     <div class="now__body">
       <span class="now__state${t.nowPlaying ? ' now__state--live' : ''}">${t.nowPlaying ? `${eq} Playing now` : `Last played ${ago(t.t)}`}</span>
       <p class="now__title">${esc(t.name)}</p>
@@ -472,7 +489,7 @@ function watchHTML() {
   const skipped = today.filter((r) => r.skipped).length;
   return `<div class="panel__head"><h2>Skip tracker</h2><span class="chip chip--good"><span class="dot dot--live"></span>Watching while this tab is open</span></div>
     <p class="muted" style="font-size:14.5px">Spotify doesn't report skips, so Sleeve checks what's playing every few seconds and notes how long each song actually played. Today: <b>${num(today.length)}</b> songs, <b>${num(skipped)}</b> skipped.</p>
-    ${log.length ? `<ol class="rows">${log.slice(-6).reverse().map((r) => `<li class="row">${sleeve(r.album || r.track, r.artist, { size: 36 })}<span class="row__t"><b>${esc(r.track)}</b><span>${esc(r.artist)}</span></span><span class="row__meta">${r.skipped ? '<span class="chip chip--warn">Skipped</span>' : ''} ${Math.floor(r.ms / 60000)}:${String(Math.floor((r.ms % 60000) / 1000)).padStart(2, '0')}</span></li>`).join('')}</ol>` : '<p class="empty">Play something on Spotify. Each song is logged here when it ends or you skip it.</p>'}`;
+    ${log.length ? `<ol class="rows">${log.slice(-6).reverse().map((r) => `<li class="row">${trackSleeve({name:r.track,artist:r.artist,album:r.album}, {size:36})}<span class="row__t"><b>${esc(r.track)}</b><span>${esc(r.artist)}</span></span><span class="row__meta">${r.skipped ? '<span class="chip chip--warn">Skipped</span>' : ''} ${Math.floor(r.ms / 60000)}:${String(Math.floor((r.ms % 60000) / 1000)).padStart(2, '0')}</span></li>`).join('')}</ol>` : '<p class="empty">Play something on Spotify. Each song is logged here when it ends or you skip it.</p>'}`;
 }
 function startWatch() {
   const stop = spotify.watch(() => { const el = $('#watch'); if (el) el.innerHTML = watchHTML(); });
@@ -491,7 +508,7 @@ function startPolling(ctx) {
     if (running || ctx.signal.aborted || document.hidden) return;
     running = true;
     try {
-      const rec = ctx.source === 'demo' ? demoRecent(20) : await SOURCES[ctx.source].recent(ctx.name, 20, ctx.signal);
+      const rec = await SOURCES[ctx.source].recent(ctx.name, 20, ctx.signal);
       if (ctx.signal.aborted) return;
       ctx.p.recent = rec;
       live.p = ctx.p;
@@ -513,7 +530,7 @@ function startPolling(ctx) {
 }
 
 /* ---------- Top ---------- */
-const topState = { kind: 'artists', period: null, mode: null, metric: 'plays', custom: null, all: false };
+const topState = { kind: 'artists', period: null, mode: null, metric: 'plays', custom: null, all: false, albumLimit: 24 };
 let topRequest = 0;
 const isoDay = (t) => new Date(t - new Date(t).getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 
@@ -530,25 +547,28 @@ function top(ctx) {
     : src.periods;
   if (!periods.some((x) => x.id === topState.period)) topState.period = periods[archive ? 3 : 0].id;
   if (!archive || !A.hasMs) topState.metric = 'plays';
-  const kinds = [['artists', 'Artists'], ['tracks', 'Songs'], ['albums', 'Albums'], ['genres', 'Genres']];
+  const kinds = [['albums','Albums'], ['artists','Artists'], ['tracks','Songs'], ['genres','Genres']];
+  const requestedKind = ctx.args?.[0];
+  const selectedKind = kinds.some(([id]) => id === requestedKind) ? requestedKind : (A?.albums.length ? 'albums' : 'artists');
+  if (selectedKind !== topState.kind) { topState.all = false; topState.albumLimit = 24; }
+  topState.kind = selectedKind;
   const custom = topState.custom || [A ? Math.max(A.from, A.to - 90 * DAY) : 0, A ? A.to : 0];
   $('#tab').innerHTML = `${banner(ctx)}
-    <header class="record-title"><h2>Library</h2><p>Browse the music you played in any period.</p></header><div class="toolbar">
-      <div class="seg" role="group" aria-label="What to rank">${kinds.map(([k, l]) => `<button type="button" data-kind="${k}" aria-pressed="${k === topState.kind}">${l}</button>`).join('')}</div>
-      <div class="toolbar__right">
+    <header class="record-title"><h2>Library</h2></header><div class="toolbar library-tools">
+      <nav class="library-kinds" aria-label="Library categories">${kinds.map(([k,l]) => `<a href="${hrefFor(ctx.pid,'top/'+k)}"${k===topState.kind?' aria-current="page"':''}>${l}</a>`).join('')}</nav>
+      <div class="toolbar__right"><label class="library-period"><span>Period</span><select id="library-period">${periods.map(x=>`<option value="${esc(x.id)}"${x.id===topState.period?' selected':''}>${esc(x.label)}</option>`).join('')}</select></label>
         ${archive && A.hasMs && topState.kind !== 'genres' ? `<div class="seg" role="group" aria-label="Rank by"><button type="button" data-metric="plays" aria-pressed="${topState.metric === 'plays'}">Plays</button><button type="button" data-metric="minutes" aria-pressed="${topState.metric === 'minutes'}">Minutes</button></div>` : ''}
         ${A && hasLive ? `<div class="seg" role="group" aria-label="Data source"><button type="button" data-mode="archive" aria-pressed="${archive}">Your archive</button><button type="button" data-mode="live" aria-pressed="${!archive}">Live from ${src.label}</button></div>` : ''}
       </div>
     </div>
-    <div class="toolbar"><div class="seg" role="group" aria-label="Time period">${periods.map((x) => `<button type="button" data-period="${x.id}" aria-pressed="${x.id === topState.period}">${x.label}</button>`).join('')}</div></div>
+
     ${archive && topState.period === 'custom' ? `<form class="range" id="range">
       <label>From <input class="input" type="date" id="range-from" value="${isoDay(custom[0])}" min="${isoDay(A.from)}" max="${isoDay(A.to)}"></label>
       <label>To <input class="input" type="date" id="range-to" value="${isoDay(custom[1])}" min="${isoDay(A.from)}" max="${isoDay(A.to)}"></label>
       <button class="btn btn--ink btn--sm" type="submit">Show</button>
     </form>` : ''}
     <div id="top-body">${loadingRows()}</div>`;
-  $$('[data-kind]').forEach((b) => b.addEventListener('click', () => { topState.kind = b.dataset.kind; topState.all = false; top(ctx); }));
-  $$('[data-period]').forEach((b) => b.addEventListener('click', () => { topState.period = b.dataset.period; topState.all = false; top(ctx); }));
+  $('#library-period').addEventListener('change', event => { topState.period=event.target.value; topState.all=false; topState.albumLimit=24; top(ctx); $('#library-period')?.focus({preventScroll:true}); });
   $$('[data-mode]').forEach((b) => b.addEventListener('click', () => { topState.mode = b.dataset.mode; topState.period = null; top(ctx); }));
   $$('[data-metric]').forEach((b) => b.addEventListener('click', () => { topState.metric = b.dataset.metric; top(ctx); }));
   $('#range')?.addEventListener('submit', (e) => {
@@ -594,7 +614,13 @@ function top(ctx) {
       return;
     }
     el.innerHTML = topBody(items, topState.kind, periodLabel, total, ctx.L);
-    $('[data-more]', el)?.addEventListener('click', () => { topState.all = true; draw(items, total); });
+    $('[data-more]', el)?.addEventListener('click', () => {
+      const previous = topState.albumLimit;
+      if (topState.kind === 'albums') topState.albumLimit += 24;
+      else topState.all = true;
+      draw(items, total);
+      if (topState.kind === 'albums') $$('.library-albums li > a',el)[previous]?.focus();
+    });
     hydrate(el);
   };
   const fetchKind = topState.kind === 'genres' ? 'artists' : topState.kind;
@@ -614,7 +640,7 @@ function top(ctx) {
     const from = range[0] === -Infinity ? 0 : lowerBound(A.rows, range[0]);
     const to = range[1] === Infinity ? A.rows.length : lowerBound(A.rows, range[1]);
     const metric = topState.kind === 'genres' ? 'plays' : topState.metric;
-    draw(topIn(A, fetchKind, range[0], range[1], topState.kind === 'genres' ? 60 : 100, metric), metric === 'plays' ? to - from : 0);
+    draw(topIn(A, fetchKind, range[0], range[1], topState.kind === 'genres' ? 60 : topState.kind === 'albums' ? Infinity : 100, metric), metric === 'plays' ? to - from : 0);
   } else {
     src.top(ctx.name, topState.period, fetchKind, ctx.signal, topState.kind === 'genres' ? 60 : 100).then((items) => {
       if (request !== topRequest || ctx.signal.aborted) return;
@@ -624,8 +650,20 @@ function top(ctx) {
   }
 }
 
+export function albumGrid(items, link, limit = 24) {
+  const visible = items.slice(0,limit);
+  return `<ol class="library-albums" aria-label="Albums in ranked order">${visible.map((album,i) => {
+    const url = link?.(album,'albums');
+    const cover = sleeve(album.name,album.artist,{kind:'album',img:album.image,size:260,priority:i===0});
+    const metric = album.plays == null ? '' : `<small>${num(album.plays)} ${album.unit==='min'?'min':album.plays===1?'play':'plays'}</small>`;
+    const caption = `<div class="library-caption"><span class="library-rank">${String(i+1).padStart(2,'0')}</span><div><b>${esc(album.name)}</b><span>${esc(album.artist)}</span>${metric}</div></div>`;
+    return `<li>${url ? `<a href="${url}">${cover}${caption}</a>` : `${cover}${caption}`}</li>`;
+  }).join('')}</ol>${visible.length < items.length ? `<div class="more"><button type="button" class="btn btn--line btn--sm" data-more>Show ${Math.min(24, items.length-visible.length)} more</button></div>` : ''}`;
+}
+
 function topBody(items, kind, periodLabel, total, L = {}) {
   if (!items?.length) return '<div class="panel"><p class="empty">Nothing played in this period.</p></div>';
+  if (kind === 'albums') return albumGrid(items, L.rank, topState.albumLimit);
   const [first, ...restAll] = items;
   const rest = topState.all ? restAll : restAll.slice(0, 24);
   const noun = { artists: 'artist', tracks: 'song', albums: 'album' }[kind];

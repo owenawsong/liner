@@ -116,26 +116,8 @@ export function sampleArchive() {
   return rows;
 }
 
-/* ---------- Live demo profile ---------- */
-const NOW_ROTATION = [
-  ['No One Noticed', 'The Marías'], ['Image', 'Magdalena Bay'], ['Kingston', 'Faye Webster'],
-  ['Birds of a Feather', 'Billie Eilish'], ['What Was That', 'Lorde'], ['luther', 'Kendrick Lamar'], ['End of Beginning', 'Djo'],
-  ['Juna', 'Clairo'], ['From the Start', 'Laufey'], ['Nights', 'Frank Ocean'], ['tv off', 'Kendrick Lamar'], ['Wildflower', 'Billie Eilish'],
-  ['Sexy to Someone', 'Clairo'], ['HOT TO GO!', 'Chappell Roan'], ['Supercut', 'Lorde'],
-];
-const album = (name, artist) => CATALOG[artist].find((t) => t.name === name)?.album || '';
 
-export function demoRecent(count = 20) {
-  const t = Date.now();
-  const offset = Math.floor(t / 180000) % NOW_ROTATION.length;
-  return Array.from({ length: count }, (_, i) => {
-    const [name, artist] = NOW_ROTATION[(offset + NOW_ROTATION.length - (i % NOW_ROTATION.length)) % NOW_ROTATION.length];
-    return { name, artist, album: album(name, artist), image: '', nowPlaying: i === 0, t: i === 0 ? t : t - i * 203000 - 60000 };
-  });
-}
 
-export const DEMO_USER = { name: 'mira_spins', display: 'Mira', image: '', playcount: 0, since: new Date(2017, 8, 3).getTime(), url: '' };
-export const DEMO_NOTES = 'Your journey began with a heavy Lorde obsession that lasted through your first two years, before you shifted into a long era defined by Phoebe Bridgers and Mitski. What stands out most is your loyalty to Frank Ocean, who has appeared in your rotation every single year since you started.';
-export const DEMO_ROAST = 'You played Nobody by Mitski 19 times in one day, and your busiest hour is 10 pm, which tells me you only schedule your emotional crises for after everyone else goes to sleep.';
+
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));

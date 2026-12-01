@@ -114,9 +114,17 @@ test('artwork rejects prefix identities and non-CDN image URLs, and preserves Un
   assert.deepEqual((await(await onRequestGet(ctx(art([['artist','Unsafe','']])))).json()).results,['']);
 });
 test('album versions use distinct identities and cache keys',async()=>{
-  let calls=0;globalThis.fetch=async()=>{calls++;return Response.json({data:[{title:'Record',artist:{name:'Artist'},cover_big:picture}]});};
+  const cover=picture.replace('/artist/', '/cover/');
+  let calls=0;globalThis.fetch=async()=>{calls++;return Response.json({data:[{title:'Record',artist:{name:'Artist'},cover_big:cover}]});};
   const res=await onRequestGet(ctx(art([['album','Record','Artist'],['album','Record (Live)','Artist']])));await Promise.all(waits.splice(0));
-  assert.deepEqual((await res.json()).results,[picture,'']);assert.equal(calls,2);
+  assert.deepEqual((await res.json()).results,[cover,'']);assert.equal(calls,2);
+});
+test('a portrait cannot become a release cover and default provider pictures are skipped',async()=>{
+  globalThis.fetch=async (url)=>Response.json({data:String(url).includes('search/artist')
+    ? [{name:'No photo',picture_big:'https://cdn-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/500.jpg'}]
+    : [{title:'Misclassified',artist:{name:'Singer'},cover_big:picture}]});
+  const response=await onRequestGet(ctx(art([['artist','No photo',''],['album','Misclassified','Singer']])));
+  assert.deepEqual((await response.json()).results,['','']);
 });
 test('duplicate artwork requests share one search and source failures remain retryable',async()=>{
   let calls=0;globalThis.fetch=async()=>{calls++;return new Response('',{status:503});};

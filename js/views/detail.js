@@ -86,12 +86,12 @@ export function artistPage(ctx, name) {
       <div><b>${plural(activeYears, 'year')}</b><span>you've played them in</span></div>
     </div>
     <section class="panel artist-journey" style="margin-top:16px">
-      <div class="panel__head"><div><span class="label">FROM FIRST PLAY TO NOW</span><h2>Your history with ${esc(a.name)}</h2></div><span class="label">${num(a.n)} recorded plays</span></div>
+      <div class="panel__head"><div><h2>Your history with ${esc(a.name)}</h2></div><span class="label">${num(a.n)} recorded plays</span></div>
       <div class="artist-journey__steps">
-        <div><span>01 / FIRST HEARD</span><b>${monthYear(a.first)}</b><small>${esc(a.firstTrack)} on ${fullDate(a.first)}</small></div>
-        <div><span>02 / IN ROTATION</span><b>${repeatI >= 0 ? monthYear(A.months[repeatI].start) : 'Still unfolding'}</b><small>${repeatI >= 0 ? `${num(counts[repeatI])} plays that month` : 'No month has three plays yet'}</small></div>
-        <div><span>03 / BIGGEST MONTH</span><b>${monthYear(A.months[peakI].start)}</b><small>${num(counts[peakI])} plays</small></div>
-        <div><span>04 / LAST 90 DAYS</span><b>${num(recent90)} plays</b><small>${recent90 ? `Most recent: ${fullDate(a.last)}` : 'Not in your recent rotation'}</small></div>
+        <div><span>First heard</span><b>${monthYear(a.first)}</b><small>${esc(a.firstTrack)} on ${fullDate(a.first)}</small></div>
+        <div><span>First month with three plays</span><b>${repeatI >= 0 ? monthYear(A.months[repeatI].start) : '—'}</b><small>${repeatI >= 0 ? `${num(counts[repeatI])} plays that month` : 'No month has three plays yet'}</small></div>
+        <div><span>Busiest month</span><b>${monthYear(A.months[peakI].start)}</b><small>${num(counts[peakI])} plays</small></div>
+        <div><span>Last 90 days</span><b>${num(recent90)} plays</b><small>${recent90 ? `Most recent: ${fullDate(a.last)}` : 'Not in your recent rotation'}</small></div>
       </div>
       <p class="artist-journey__caption">Each bar is a calendar month. The first and most recent months may be incomplete.</p>
       ${monthBars(A, counts)}
@@ -99,7 +99,7 @@ export function artistPage(ctx, name) {
     <div class="grid" style="margin-top:16px">
       <section class="panel c-7"><div class="panel__head"><h2>Your top songs</h2><span class="label">${plural(a.tracks.size, 'song')} played</span></div>${rankList(songs, { kind: 'tracks', link: L.rank, size: 36, byline: false })}</section>
       <section class="panel c-5">
-        <div class="panel__head"><h2>Moments</h2></div>
+        <div class="panel__head"><h2>Listening dates</h2></div>
         <dl class="facts">
           <div><dt>First play</dt><dd><a href="${L.song(a.firstTrack, a.name)}">${esc(a.firstTrack)}</a><span>${fullDate(a.first)}</span></dd></div>
           <div><dt>Most recent</dt><dd>${fullDate(a.last)}</dd></div>
@@ -169,7 +169,7 @@ export function songPage(ctx, artist, track) {
       ${monthBars(A, counts)}
     </section>
     <section class="panel" style="margin-top:16px">
-      <div class="panel__head"><h2>Moments</h2></div>
+      <div class="panel__head"><h2>Listening dates</h2></div>
       <dl class="facts facts--wide">
         <div><dt>First play</dt><dd>${fullDate(t.first)}</dd></div>
         <div><dt>Most recent</dt><dd>${fullDate(t.last)}</dd></div>

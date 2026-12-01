@@ -32,7 +32,7 @@ You can try the [public release on Cloudflare Pages](https://liner-c7u.pages.dev
 
 ### Open a year
 
-Choose one of five sample years on the landing page. Its cover is drawn from recorded plays in the sample history, with one position for each day and longer strokes for busier days. Open the cover, pick a month, then choose an album to see the tracks played during that month. The sample uses real artists and generated plays. Your own record opens with the dates and music in your history.
+Choose a year on the landing page to see its three most-played albums. Open a cover to see the tracks and play counts behind it, or open the year to browse month by month. The sample pairs real releases and their credited artwork with generated listening history. Your own library uses the dates and music in your files or saved account.
 
 ### Go deeper than a top ten
 

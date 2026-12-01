@@ -10,7 +10,7 @@ import { themeButtons, setTheme } from './theme.js';
 import { handleFiles } from './actions.js';
 import * as lastfm from './sources/lastfm.js';
 import * as spotify from './sources/spotify.js';
-import { hydrate } from './meta.js';
+import { hydrate, retryArtwork } from './meta.js';
 
 /* ---------- Router ---------- */
 let lastPid = null;
@@ -94,11 +94,18 @@ async function route() {
 /* ---------- Header ---------- */
 function updateNavUser() {
   const el = $('#nav-user');
-  const p = profiles.list()[0];
+  const p = profiles.list().find(profile => profile.pid !== 'demo');
   const onProfile = /^#\/(u|demo|file|spotify)/.test(location.hash);
-  el.innerHTML = p && !onProfile
-    ? `<a class="nav__user" href="${hrefFor(p.pid)}">${avatar(p.display, p.image, 26)}<span>${esc(p.display)}</span></a>`
-    : (onProfile ? '<a class="nav__user" href="#/settings">Settings</a>' : '<a class="btn btn--ink btn--sm" href="#/start">Get started</a>');
+  const sample = /^#\/demo(?:\/|$)/.test(location.hash);
+  if (p && (!onProfile || sample)) {
+    el.innerHTML = `<a class="nav__user" href="${hrefFor(p.pid)}">${avatar(p.display,p.image,26)}<span>${esc(p.display)}</span></a>`;
+  } else if (sample) {
+    el.innerHTML = '<a class="btn btn--ink btn--sm" href="#/start">Open my history</a>';
+  } else if (onProfile) {
+    el.innerHTML = '<a class="nav__user" href="#/settings">Settings</a>';
+  } else {
+    el.innerHTML = ['home','start'].includes(document.body.dataset.page) ? '' : '<a class="btn btn--ink btn--sm" href="#/start">Get started</a>';
+  }
 }
 
 addEventListener('scroll', () => $('#nav').classList.toggle('is-stuck', scrollY > 4), { passive: true });
@@ -168,7 +175,10 @@ function initDrop() {
 async function boot() {
   document.addEventListener('error', event => {
     const image = event.target;
-    if (image?.tagName === 'IMG' && image.closest('.sleeve, .avatar')) image.remove();
+    if (image?.tagName === 'IMG' && image.closest('.sleeve, .avatar')) {
+      retryArtwork(image);
+      image.remove();
+    }
   }, true);
   $('.skip').addEventListener('click', (event) => {
     event.preventDefault();

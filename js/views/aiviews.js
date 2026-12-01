@@ -4,7 +4,6 @@ import { onLeave } from '../core.js';
 import { topIn } from '../analysis.js';
 import { write, facts, reveal, loadingLines, paragraphs } from '../ai.js';
 import { store } from '../ui.js';
-import { DEMO_NOTES, DEMO_ROAST } from '../sources/demo.js';
 import { answerQuestion } from '../questions.js';
 import { recordEvidence, selectFindings } from '../dossier.js';
 const aiOff = () => store.get('liner.ai') === 'off';
@@ -13,9 +12,14 @@ const TITLES = { notes: 'Your liner notes', roast: 'Your taste, roasted' };
 const fallbackNote = (A) => {
   const first = A.years[0], latest = A.years.at(-1);
   if (!first || !latest) return `Your record contains ${num(A.plays)} plays. More listening will reveal its changes over time.`;
-  if (first.y === latest.y) return `${first.topArtist} leads your ${first.y} record with ${num(first.topArtistN)} plays. Your timeline shows how that year unfolded month by month.`;
-  return `${first.topArtist} led your ${first.y} listening with ${num(first.topArtistN)} plays. ${latest.topArtist} leads ${latest.y} with ${num(latest.topArtistN)}. Explore the years below to see what changed between them.`;
+  if (first.y === latest.y) return `${first.topArtist} leads your ${first.y} record with ${num(first.topArtistN)} plays.`;
+  return `${first.topArtist} led your ${first.y} listening with ${num(first.topArtistN)} plays. ${latest.topArtist} leads ${latest.y} with ${num(latest.topArtistN)}.`;
 };
+
+function sampleRoast(A) {
+  const favorite = A.tracks[0];
+  return favorite ? `“${favorite.track}” by ${favorite.artist}, ${num(favorite.n)} times. At this point you qualify as a backing vocalist.` : 'No tracks to roast yet.';
+}
 
 export function notesPanel(A, isDemo = false) {
   if (aiOff()) return '';
@@ -23,7 +27,7 @@ export function notesPanel(A, isDemo = false) {
     [num(A.plays), 'plays'],
     [num(A.artists.length), 'artists'],
     [String(A.eras.length), A.eras.length === 1 ? 'era' : 'eras'],
-    [String(A.insights.length), 'things Sleeve noticed'],
+    [String(A.insights.length), 'findings'],
   ].map(([v, l]) => `<span><b>${v}</b>${l}</span>`).join('') : '';
   return `<section class="panel c-12 ai" id="ai-notes">
     <div class="panel__head">
@@ -31,10 +35,10 @@ export function notesPanel(A, isDemo = false) {
       <div class="seg" role="radiogroup" aria-label="Style"><button type="button" role="radio" data-mode="notes" aria-checked="true">Liner notes</button><button type="button" role="radio" data-mode="roast" aria-checked="false">Roast me</button></div>
     </div>
     <div class="ai__wrap">
-      <div class="ai__body" aria-live="polite">${isDemo ? `<p class="ai__text">${esc(DEMO_NOTES)}</p>` : loadingLines}</div>
+      <div class="ai__body" aria-live="polite">${isDemo ? `<p class="ai__text">${esc(fallbackNote(A))}</p>` : loadingLines}</div>
       ${basis ? `<aside class="ai__basis"><span class="label">Based on</span>${basis}</aside>` : ''}
     </div>
-    <div class="ai__foot">${isDemo ? '' : '<button type="button" class="link link--quiet" data-again hidden>Write another take</button>'}<span class="faint" data-writing-basis>${isDemo ? 'Example text for this demo profile.' : 'Opening your prepared notes…'}</span></div>
+    <div class="ai__foot">${isDemo ? '' : '<button type="button" class="link link--quiet" data-again hidden>Write another take</button>'}<span class="faint" data-writing-basis>${isDemo ? 'From the sample history.' : 'Opening your prepared notes…'}</span></div>
   </section>`;
 }
 
@@ -51,7 +55,7 @@ export function bindNotes(ctx) {
   const f = facts(ctx.A, { ...ctx.p, topArtists: ctx.topArtists }, { detailed: true });
   const example = () => {
     $('.ai__title', root).textContent = TITLES[mode];
-    body.innerHTML = `<p class="ai__text">${esc(mode === 'notes' ? DEMO_NOTES : DEMO_ROAST)}</p>`;
+    body.innerHTML = `<p class="ai__text">${esc(mode === 'notes' ? fallbackNote(ctx.A) : sampleRoast(ctx.A))}</p>`;
   };
   const run = async (fresh = false) => {
     if (!fresh && mode === 'notes') {
@@ -235,7 +239,7 @@ export function bindYearNotes(ctx, y) {
     const from = new Date(y, 0, 1).getTime(), to = new Date(y + 1, 0, 1).getTime();
     const top = topIn(ctx.A, 'artists', from, to, 2);
     const count = ctx.A.years.find((row) => row.y === y)?.n || 0;
-    body.innerHTML = `<p class="ai__text">In ${y}, Mira played ${num(count)} songs. ${esc(top[0]?.name || 'A new favourite')} led the year${top[1] ? `, with ${esc(top[1].name)} close behind` : ''}. The months below show how that year changed, one song at a time.</p><p class="faint" style="font-size:13px;margin-top:16px">Example writing for this demo profile.</p>`;
+    body.innerHTML = `<p class="ai__text">${num(count)} plays in ${y}.${top[0] ? ` ${esc(top[0].name)} led with ${num(top[0].plays)} plays${top[1] ? `, followed by ${esc(top[1].name)} with ${num(top[1].plays)}` : ''}.` : ''}</p><p class="faint" style="font-size:13px;margin-top:16px">From the sample history.</p>`;
     return;
   }
   const run = async (fresh = false) => {

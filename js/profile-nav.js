@@ -9,7 +9,7 @@ const historyViews = [
   ['patterns', 'Charts & sound'], ['insights', 'Insights'], ['clock', 'Listening clock'],
 ];
 
-export function profileNavHTML(pid, current) {
+export function profileNavHTML(pid, current, showHistoryViews = true) {
   const inHistory = current === 'year' || historyViews.some(([id]) => id === current);
   const section = inHistory ? 'history' : current;
   const url = id => hrefFor(pid, id === 'overview' ? '' : id);
@@ -19,7 +19,7 @@ export function profileNavHTML(pid, current) {
   }
   const primary = PROFILE_PRIMARY.map(([id, label]) =>
     link(id, label, id === section ? (inHistory ? 'location' : 'page') : '')).join('');
-  const secondary = inHistory ? `<nav class="record-sections wrap" aria-label="History views">${historyViews.map(([id, label]) =>
+  const secondary = inHistory && showHistoryViews ? `<nav class="record-sections wrap" aria-label="History views">${historyViews.map(([id, label]) =>
     link(id, label, id === current || (id === 'history' && current === 'year') ? 'page' : '')).join('')}</nav>` : '';
   return `<nav class="tabs profile-nav" aria-label="Your record"><div class="wrap profile-nav__inner"><div class="profile-nav__primary">${primary}</div></div></nav>${secondary}`;
 }

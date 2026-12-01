@@ -1,4 +1,4 @@
-import { $, $$, esc, avatar, sleeve, num, monthYear, clock, debounce, icon, eq, copy, toast } from '../ui.js';
+import { $, $$, esc, avatar, trackSleeve, num, monthYear, clock, debounce, icon, eq, copy, toast } from '../ui.js';
 import { SOURCES, view, onLeave, go, hrefFor, pidFor, profiles } from '../core.js';
 import { health, healthLine, dropzone, bindDrops } from '../components.js';
 import { handleFiles } from '../actions.js';
@@ -296,7 +296,7 @@ function detected(source, name, t) {
   $('.flow__top .label').textContent = 'Connected';
   const pid = pidFor(source, name);
   $('#listen').outerHTML = `<div class="done">
-    ${sleeve(t.album || t.name, t.artist, { img: t.image, size: 200 })}
+    ${trackSleeve(t, { img: t.image, size: 200 })}
     <span class="chip chip--good"><span class="dot dot--live"></span>${t.nowPlaying ? 'Heard it live' : 'Found it'}</span>
     <h2>You're connected.</h2>
     <p>${t.nowPlaying ? "You're listening to" : 'You just played'} <b>${esc(t.name)}</b> by <b>${esc(t.artist)}</b>. From now on, every song you play shows up in Sleeve by itself.</p>

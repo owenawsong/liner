@@ -1,3 +1,5 @@
+import { cataloguePicture, usableImage } from './release-art.js';
+
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -14,38 +16,17 @@ export function initials(text) {
   return (words.slice(0, 2).map((w) => [...w][0]).join('') || '?').toUpperCase();
 }
 
-/* ---------- Generated record sleeves ----------
-   Flat two-colour covers with one simple shape, picked from a fixed palette,
-   so a missing cover still looks like it was designed. */
-const INKS = ['#E9E4D8', '#16305C', '#D2512F', '#EDB93B', '#2C6B55', '#7E3F6F', '#141414', '#5877B4', '#D9A69C', '#3A3A38', '#9DB08A', '#C8CFD6'];
-const PAIRS = [[1, 0], [6, 3], [0, 2], [4, 0], [7, 11], [5, 8], [3, 6], [2, 1], [9, 10], [11, 1], [8, 6], [0, 6], [10, 4], [1, 3], [6, 2], [0, 7]];
+/* ---------- Catalogue artwork ---------- */
+const INKS = ['#E9E4D8', '#16305C', '#D2512F', '#EDB93B', '#2C6B55', '#7E3F6F', '#141414', '#5877B4'];
 
-export function sleeveSvg(key) {
-  const h = hash(key);
-  const [a, b] = PAIRS[h % PAIRS.length].map((i) => INKS[i]);
-  const v = (h >> 5) % 7;
-  const r = (n) => ((h >> (n * 3)) % 7);
-  let shape;
-  switch (v) {
-    case 0: shape = `<circle cx="${62 + r(2) * 4}" cy="${58 - r(3) * 3}" r="${30 + r(4) * 2}" fill="${b}"/>`; break;
-    case 1: shape = [0, 1, 2].map((i) => `<rect x="0" y="${24 + i * 22}" width="100" height="${6 + r(i) }" fill="${b}"/>`).join(''); break;
-    case 2: shape = `<path d="M0 100 A50 50 0 0 1 100 100 Z" fill="${b}" transform="translate(0 ${-r(2) * 3})"/>`; break;
-    case 3: shape = `<path d="M0 ${60 + r(2) * 4} L100 ${20 + r(3) * 4} L100 100 L0 100 Z" fill="${b}"/>`; break;
-    case 4: shape = `<circle cx="50" cy="50" r="34" fill="${b}"/><circle cx="50" cy="50" r="10" fill="${a}"/><circle cx="50" cy="50" r="2" fill="${b}"/>`; break;
-    case 5: shape = `<rect x="${14 + r(2) * 3}" y="${14 + r(3) * 3}" width="36" height="36" fill="${b}"/><rect x="50" y="50" width="36" height="36" fill="${b}" opacity=".45"/>`; break;
-    default: shape = `<rect x="0" y="0" width="${38 + r(2) * 4}" height="100" fill="${b}"/><circle cx="${38 + r(2) * 4}" cy="${50 + r(3) * 3}" r="16" fill="${a}"/>`;
-  }
-  return `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="100" fill="${a}"/>${shape}</svg>`;
-}
-
-// kind: 'artist' | 'album' | 'track'. Without a real image, the sleeve asks meta.js
-// (through data-art) to find one, and shows a generated cover until then.
-export function sleeve(title, artist, { img = '', size = 44, round = false, cls = '', kind } = {}) {
-  const k = kind || (title === artist ? 'artist' : 'album');
-  const key = `${artist}·${title}`;
-  const imgTag = img ? `<img src="${esc(img)}" alt="" loading="lazy" decoding="async">` : '';
-  const ask = !img && title ? ` data-art="${esc(JSON.stringify([k, title, k === 'artist' ? '' : artist]))}"` : '';
-  return `<span class="sleeve${round ? ' sleeve--round' : ''}${cls ? ` ${cls}` : ''}" style="--s:${size}px"${ask} aria-hidden="true">${sleeveSvg(key)}${imgTag}</span>`;
+export function sleeve(title, artist, { img = '', size = 44, round = false, cls = '', kind, priority = false, eager = false } = {}) {
+  const k = kind || 'album';
+  const known = cataloguePicture(k, title, artist);
+  const source = usableImage(img) ? img : usableImage(known) ? known : '';
+  const lookup = title ? ` data-art="${esc(JSON.stringify([k, title, k === 'artist' ? '' : artist]))}"` : '';
+  const image = source ? `<img class="in" src="${esc(source)}" alt="" loading="${priority || eager ? 'eager' : 'lazy'}" decoding="async"${priority ? ' fetchpriority="high"' : ''}>` : '';
+  const fallback = k === 'artist' ? esc(initials(title)) : '<span>Cover unavailable</span>';
+  return `<span class="sleeve sleeve--${k}${round ? ' sleeve--round' : ''}${cls ? ` ${cls}` : ''}" style="--s:${size}px"${lookup}${source ? ' data-done="1"' : ''} aria-hidden="true"><span class="sleeve__fallback">${fallback}</span>${image}</span>`;
 }
 // The right sleeve for a song: its album cover when we know the album.
 export const trackSleeve = (t, opts = {}) => (t.album
