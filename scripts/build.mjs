@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const PUBLIC_FILES = [
   'index.html', 'styles.css', 'sleeve.css', 'profile.css', 'welcome.css',
-  'journey.css', 'discover.css', 'analysis.css', 'audio.css', 'config.js',
+  'journey.css', 'history.css', 'discover.css', 'analysis.css', 'audio.css', 'config.js',
   'manifest.webmanifest', 'sw.js',
 ];
 const OPTIONAL_FILES = ['_headers', '_redirects'];

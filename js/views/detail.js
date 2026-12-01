@@ -14,11 +14,13 @@ export function linker(pid, A) {
   if (!A) return {};
   const artist = (name) => hrefFor(pid, `artist/${enc(name)}`);
   const song = (name, by) => hrefFor(pid, `song/${enc(by)}/${enc(name)}`);
+  const album = (title, by) => hrefFor(pid, `album/${enc(by)}/${enc(title)}`);
   return {
     artist,
     song,
+    album,
     year: (y) => hrefFor(pid, `year/${y}`),
-    rank: (x, kind) => (kind === 'artists' ? artist(x.name) : kind === 'tracks' ? song(x.name, x.artist) : x.artist ? artist(x.artist) : null),
+    rank: (x, kind) => (kind === 'artists' ? artist(x.name) : kind === 'tracks' ? song(x.name, x.artist) : kind === 'albums' && x.artist ? album(x.name, x.artist) : null),
     track: (t) => song(t.name, t.artist),
   };
 }
@@ -107,7 +109,7 @@ export function artistPage(ctx, name) {
           ${skip && skip[1] >= 20 ? `<div><dt>Skip rate</dt><dd>${pct(skip[0] / skip[1])}<span>${A.skipRate != null ? `you average ${pct(A.skipRate)}` : ''}</span></dd></div>` : ''}
         </dl>
       </section>
-      ${albums.length ? `<section class="panel c-12"><div class="panel__head"><h2>Albums</h2></div><div class="albums">${albums.map((al) => `<div class="album">${sleeve(al.name, a.name, { size: 180, kind: 'album' })}<b>${esc(al.name)}</b><span>${plural(al.plays, 'play')}</span></div>`).join('')}</div></section>` : ''}
+      ${albums.length ? `<section class="panel c-12"><div class="panel__head"><h2>Albums</h2></div><div class="albums">${albums.map((al) => `<a class="album" href="${L.album(al.name, a.name)}">${sleeve(al.name, a.name, { size: 180, kind: 'album' })}<b>${esc(al.name)}</b><span>${plural(al.plays, 'play')}</span></a>`).join('')}</div></section>` : ''}
     </div>`;
   if (!info) artistInfo(a.name, true).then((i) => { const el = $('#artist-meta'); if (el && i) el.innerHTML = metaChips(i); });
   return html;
@@ -152,7 +154,7 @@ export function songPage(ctx, artist, track) {
       <div class="dhead__body">
         <span class="label">Song · No. ${idx + 1} of ${num(A.tracks.length)}</span>
         <h1>${esc(t.track)}</h1>
-        <div class="dhead__meta"><a href="${L.artist(t.artist)}">${esc(t.artist)}</a>${t.album ? `<span>${esc(t.album)}</span>` : ''}</div>
+        <div class="dhead__meta"><a href="${L.artist(t.artist)}">${esc(t.artist)}</a>${t.album ? `<a href="${L.album(t.album,t.artist)}">${esc(t.album)}</a>` : ''}</div>
         ${exclusionButton('track',t.track,t.artist)}
       </div>
     </header>
@@ -323,17 +325,19 @@ export function mountSearch(root, A, L) {
     const q = input.value.trim().toLowerCase();
     if (q.length < 2) { out.hidden = true; return; }
     const artists = A.artists.filter((a) => a.name.toLowerCase().includes(q)).slice(0, 5);
+    const albums = A.albums.filter(a => a.album.toLowerCase().includes(q)).slice(0, 5);
     const songs = A.tracks.filter((t) => t.track.toLowerCase().includes(q)).slice(0, 6);
     out.hidden = false;
-    out.innerHTML = (!artists.length && !songs.length) ? '<p class="empty" style="padding:14px">Nothing in your history matches that.</p>'
+    out.innerHTML = (!artists.length && !albums.length && !songs.length) ? '<p class="empty" style="padding:14px">Nothing in your history matches that.</p>'
       : `${artists.map((a) => `<a href="${L.artist(a.name)}">${sleeve(a.name, a.name, { size: 32, round: true, kind: 'artist' })}<span><b>${esc(a.name)}</b><span>Artist · ${plural(a.n, 'play')}</span></span></a>`).join('')}
+         ${albums.map(a => `<a href="${L.album(a.album, a.artist)}">${sleeve(a.album, a.artist, {size:32,kind:'album'})}<span><b>${esc(a.album)}</b><span>Album · ${esc(a.artist)}</span></span></a>`).join('')}
          ${songs.map((t) => `<a href="${L.song(t.track, t.artist)}">${trackSleeve({ name: t.track, artist: t.artist, album: t.album }, { size: 32 })}<span><b>${esc(t.track)}</b><span>${esc(t.artist)} · ${plural(t.n, 'play')}</span></span></a>`).join('')}`;
   };
   input.addEventListener('input', run);
   input.addEventListener('focus', run);
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { input.value = ''; out.hidden = true; input.blur(); }
-    if (e.key === 'Enter') { const first = $('a', out); if (first) location.hash = first.getAttribute('href'); }
+    if (e.key === 'Enter' && !out.hidden) { const first = $('a', out); if (first) location.hash = first.getAttribute('href'); }
   });
   const outside = (e) => { if (!root.contains(e.target)) out.hidden = true; };
   const shortcut = (e) => {

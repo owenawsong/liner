@@ -129,6 +129,26 @@ function db() {
   return dbp;
 }
 export const idb = {
+  async update(key, change) {
+    // IndexedDB serializes readwrite transactions across tabs. Run the merge
+    // against the persisted value within the same transaction as the write.
+    let database;
+    try { database = await db(); } catch { throw new Error('Browser storage is unavailable. Your listening history could not be saved.'); }
+    return new Promise((resolve, reject) => {
+      const tx = database.transaction('kv', 'readwrite');
+      const table = tx.objectStore('kv');
+      const read = table.get(key);
+      let value, changeError;
+      read.onsuccess = () => {
+        try {
+          value = change(read.result);
+          if (value !== read.result) table.put(value, key);
+        } catch (error) { changeError = error; tx.abort(); }
+      };
+      tx.oncomplete = () => resolve(value);
+      tx.onabort = () => reject(changeError || new Error('This browser could not save your listening history. Check available storage and try again.'));
+    });
+  },
   async get(key) {
     try {
       const d = await db();

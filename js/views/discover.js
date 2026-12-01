@@ -43,7 +43,7 @@ export function discoveryIntroduction(seeds,A) {
 export function discoverView(ctx, banner) {
   const root = $('#tab');
   root.innerHTML = `${banner}
-    <header class="disc-head"><div><span class="label">DISCOVER</span><h2>What to play next</h2><p id="disc-personal-copy">Three ways into your next listen: follow your current rotation, try another direction, or return to a record you left behind.</p></div><button type="button" class="link" data-refresh>Another selection ↗</button></header>
+    <header class="disc-head"><div><span class="label">DISCOVER</span><h2>What to play next</h2><p id="disc-personal-copy">Return to an old favorite or follow a connection from an artist you play.</p></div><button type="button" class="link" data-refresh>Another selection ↗</button></header>
     <div id="disc-status" class="disc-status" role="status" aria-live="polite">Reading your listening record…</div><div class="ms-progress disc-preparation is-working" role="progressbar" aria-label="Finding recommendations" aria-valuemin="0" aria-valuemax="100"><i></i></div>
     <div id="disc-feedback" class="disc-feedback" role="status" aria-live="polite" hidden></div>
     <div id="disc-starts" class="disc-starts" aria-live="polite"><div class="disc-start-placeholder"><span class="label">CHOOSING YOUR STARTING RECORDS</span><p>Checking artist catalogues and matching the albums. Your saved selection will appear here first.</p></div></div>
@@ -64,6 +64,7 @@ export function discoverView(ctx, banner) {
   const editionKey = `liner.discover.edition:${ctx.pid}`;
   const lookup = new Map();
   const keepRated = new Set();
+  let checkingCatalogues = true;
   onLeave(() => { alive = false; runCtrl?.abort(); });
   const remember = (item) => { lookup.set(tasteKey(item.kind, item.name, item.artist), item); return item; };
   const feedback = (item) => taste?.items[tasteKey(item.kind, item.name, item.artist)] || {};
@@ -87,21 +88,23 @@ export function discoverView(ctx, banner) {
     if (!alive || !taste) return;
     const openOpinions=new Set($$('.disc-ratings[open]',$('#disc-starts',root)).map(x=>x.dataset.opinionKey));
     starts=startingRecords(pool,albums,catalogue,taste,ctx.A,curation);
-    const labels={current:['01','FOLLOW YOUR ROTATION','A close connection'],explore:['02','TRY ANOTHER DIRECTION','A different starting point'],revisit:['03','FROM YOUR OWN ARCHIVE','Worth another listen']};
-    const rows=Object.values(starts).filter(Boolean);
+    const labels = { current: 'From a related artist', explore: 'A different direction', revisit: 'From your collection' };
+    const rows = [starts.revisit, starts.current || starts.explore].filter(Boolean);
     $('#disc-starts',root).innerHTML=rows.length ? rows.map(x=>{
       const label=labels[x.lane], album=x.album, track=x.track;
       const item=remember(album?{kind:'album',name:album.name,artist:x.artist,mbid:album.group?.id || ''}:{kind:'artist',name:x.artist,artist:''});
       const group=album?.group;
-      return `<article class="disc-start disc-start--${x.lane}"><div class="disc-start__mast"><span>${label[0]}</span><span class="label">${label[1]}</span></div>
+      return `<article class="disc-start disc-start--${x.lane}"><div class="disc-start__mast"><span class="disc-lane-label">${label}</span></div>
         <div class="disc-start__cover">${sleeve(album?.name || x.artist,x.artist,{size:260,kind:album?'album':'artist'})}</div>
         <div class="disc-start__body"><span class="label">${album ? `${esc(group?.type || 'FROM YOUR HISTORY')}${group?.date?` · ${esc(group.date.slice(0,4))}`:''}` : 'START WITH A TRACK'}</span>
-        <h3>${esc(album?.name || track?.name || x.artist)}</h3><p class="disc-start__artist">${esc(x.artist)}</p>
+        <h3>${x.recorded && album && ctx.L.album ? `<a href="${ctx.L.album(album.name, x.artist)}">${esc(album.name)}</a>` : esc(album?.name || track?.name || x.artist)}</h3><p class="disc-start__artist">${esc(x.artist)}</p>
         <p class="disc-start__why">${esc(x.reason)}</p>
         ${track ? `<div class="disc-start__track"><span class="label">${x.recorded?'YOUR MOST PLAYED TRACK':album?'OR TRY THIS TRACK':'START WITH THIS TRACK'}</span><a data-start-listen="${x.lane}" href="${spotifySearch(track.name,x.artist)}" target="_blank" rel="noopener"><b>${esc(track.name)}</b><span aria-hidden="true">↗</span></a><small>${x.recorded?`${num(track.plays)} plays in your record`:track.listeners?`${compact(track.listeners)} Last.fm track listeners · artist catalogue`:'From the artist’s Last.fm catalogue'}</small></div>`:''}
         <div class="disc-start__actions"><a class="btn btn--sm" data-start-listen="${x.lane}" href="${spotifySearch(album?.name || track?.name || '',x.artist)}" target="_blank" rel="noopener">Find on Spotify ↗</a><div data-key="${esc(tasteKey(item.kind,item.name,item.artist))}"><button type="button" data-judge="saved" data-start-outcome="${x.lane}" aria-pressed="${feedback(item).status==='saved'}">${feedback(item).status==='saved'?'✓ Saved':'Save for later'}</button>${x.recorded?'':`<button type="button" data-judge="known" data-start-outcome="${x.lane}">Already heard</button>`}<button type="button" data-judge="hidden" data-start-outcome="${x.lane}">Pass</button></div></div>
         ${album?ratingsReviewsHTML(album.name,x.artist,group,album.reviews||0):''}</div></article>`;
-    }).join('') : '<p class="empty">No playable starting record passed the catalogue checks for this selection. Explore the artist connections below, or save a favorite to give the next selection another starting point.</p>';
+    }).join('') : checkingCatalogues
+      ? '<p class="empty">Looking for a record connected to your listening…</p>'
+      : '<p class="empty">No matching record in this selection. Try another selection or explore your saved music below.</p>';
     $('#disc-starts',root).dataset.count=String(rows.length);
     $$('.disc-ratings',$('#disc-starts',root)).forEach(x=>{x.open=openOpinions.has(x.dataset.opinionKey);});
     hydrate($('#disc-starts',root));
@@ -257,6 +260,7 @@ export function discoverView(ctx, banner) {
 
   async function build() {
     runCtrl?.abort(); runCtrl = new AbortController();
+    checkingCatalogues = true;
     const controller = runCtrl;
     const signal = runCtrl.signal;
     if(!pool.length) $('#disc-feature', root).innerHTML = '<div class="disc-feature__loading"><span>YOUR RECOMMENDATIONS</span><b>Preparing artists and starting records…</b></div>';
@@ -267,7 +271,9 @@ export function discoverView(ctx, banner) {
     $('#disc-seeds', root).innerHTML = `<span class="label">BASED ON</span><button type="button" data-disc-seed="" aria-pressed="true">All</button>${seeds.map((s) => `<button type="button" data-disc-seed="${esc(s.name)}" aria-pressed="false">${esc(s.name)}</button>`).join('')}`;
     $('#disc-personal-copy',root).textContent=discoveryIntroduction(seeds,ctx.A);
     if (!lastfm.isLive()) {
-      status('Add a Last.fm API key in Settings to find new artists.', 0);
+      checkingCatalogues = false;
+      status('Artist connections are offline. You can still explore your own collection.', 100);
+      deepButton.textContent = 'Deep cuts';
       $('#disc-feature',root).innerHTML='<p class="empty">Artist recommendations need a Last.fm API key. Your listening stats and saved shelf still work.</p>';
       $('#disc-album-status', root).innerHTML = '<a class="link" href="#/settings">Open Settings →</a>';
       paintStarts();
@@ -287,8 +293,15 @@ export function discoverView(ctx, banner) {
       };
       const board=await buildRecommendations({...ctx,taste},{signal,edition:Number(store.get(editionKey)||0),onProgress:status,onPreview:applyBoard});
       if(!alive||signal.aborted)return;
+      checkingCatalogues = false;
       pool=board.pool;albums=board.albums;catalogue=board.catalogue||[];curation=board.curation||[];
-      if(board.warning){status(board.warning,100);paintStarts();paintArtists();paintAlbums();return;}
+      if(board.warning){
+        status(board.warning,100);
+        deepButton.textContent='Deep cuts';
+        deepButton.disabled=!pool.some(x=>x.audience>0);
+        $('#disc-album-status',root).textContent=board.warning;
+        paintStarts();paintArtists();paintAlbums();return;
+      }
       paintStarts();paintArtists();paintAlbums();
       $('#disc-album-status',root).textContent=`${albums.length} matched albums · ${curation.length?'recommendation notes prepared':'ranked from your artist connections'}`;
       status(`${pool.length} artists absent from this record · selection saved ${new Date(board.at).toLocaleDateString('en',{month:'short',day:'numeric'})}${board.aiIssue?' · Using catalogue connections while writing is unavailable.':''}`,100);
@@ -302,7 +315,10 @@ export function discoverView(ctx, banner) {
       deepButton.textContent = 'Deep cuts';
     } catch (e) {
       if (!alive || (signal.aborted && signal.reason!=='timeout')) return;
-      status(pool.length?'Your checked records are available. The remaining preparation paused; try another selection to retry.':`Discovery paused: ${e.message}`,pool.length?100:0);
+      checkingCatalogues = false;
+      status(pool.length?'Your checked records are available. Choose another selection to try again.':'The catalogue could not finish loading. Choose another selection to try again.',100);
+      deepButton.textContent='Deep cuts';
+      deepButton.disabled=!pool.some(x=>x.audience>0);
       paintStarts();
       $('#disc-album-status', root).textContent = 'Your ratings and saved items still work. Rebuild picks to retry.';
       if(!pool.length)$('#disc-feature',root).innerHTML='<p class="empty">The recommendation checks could not finish. Your listening stats are ready; use “Another selection” to try again.</p>';
@@ -314,7 +330,7 @@ export function discoverView(ctx, banner) {
   (async () => {
     taste = await getTaste(ctx.pid);
     if (!alive) return;
-    paintShelf(); paintListened();
+    paintStarts(); paintShelf(); paintListened();
     build();
   })();
 }

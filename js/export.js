@@ -1,4 +1,5 @@
 // Reads Spotify's "Download your data" export in the browser. Nothing is uploaded.
+import { uniqueExportRows } from './archive-merge.js';
 
 const HISTORY_FILE = /(Streaming_History_Audio|StreamingHistory_music|StreamingHistory\d*)[^/]*\.json$/i;
 // ListenBrainz exports: listens as .jsonl (one per line) or a JSON array.
@@ -53,17 +54,7 @@ export async function readExport(files, onProgress = () => {}) {
   const podcasts = rows.length - music.length;
   if (!music.length) throw new Error('The file has no music plays Sleeve can show. Try a Spotify listening-history ZIP.');
   if (music.some((r) => r.src === 'listenbrainz') && music.some((r) => r.src === 'export')) throw new Error('Choose Spotify files or a ListenBrainz export, not both at once.');
-  const detailed = music.filter((r) => r.skipped !== null);
-  if (detailed.length) {
-    const from = detailed[0].t, to = detailed[detailed.length - 1].t;
-    music = music.filter((r) => r.skipped !== null || r.t + (r.ms || 0) < from || r.t + (r.ms || 0) > to);
-  }
-  const seen = new Set();
-  music = music.filter((r) => {
-    const key = `${r.t}|${r.artist}|${r.track}`;
-    if (seen.has(key)) return false;
-    seen.add(key); return true;
-  });
+  music = uniqueExportRows(music);
   const lb = music.length && music.every((r) => r.src === 'listenbrainz');
   return {
     rows: music,

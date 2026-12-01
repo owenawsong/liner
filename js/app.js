@@ -15,6 +15,23 @@ import { hydrate } from './meta.js';
 /* ---------- Router ---------- */
 let lastPid = null;
 let routeSeq = 0;
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+// Attach the scroll position to the actual browser entry, so repeated visits
+// to the same album can return to different months.
+document.addEventListener('click', event => {
+  const link = event.target.closest('a[href^="#/"]');
+  if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+      link.hash === location.hash || link.hasAttribute('data-scroll')) return;
+  const sameTarget = [...document.links].filter(anchor => anchor.hash === link.hash);
+  history.replaceState({ ...history.state, recordRoute: location.hash, recordY: scrollY,
+    returnHash: link.hash, returnIndex: sameTarget.indexOf(link) }, '');
+}, true);
+function jumpToSection(section) {
+  const heading = section.querySelector('h1,h2,h3') || section;
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+  section.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+}
 async function route() {
   const seq = ++routeSeq;
   leave();
@@ -43,13 +60,25 @@ async function route() {
     view().innerHTML = `<div class="wrap"><div class="flow"><span class="label">Error</span><h1>Something broke on this page</h1><p class="flow__lede">${esc(e.message)}</p><div class="flow__actions"><a class="btn btn--ink" href="#/">Back to start</a></div></div></div>`;
   }
   if (seq !== routeSeq) return;
+  const heading = $('#tab h1, #tab h2') || $('h1', view());
+  document.title = heading?.textContent.trim() ? `${heading.textContent.trim()} · Sleeve` : 'Sleeve';
+  updateNavUser();
   if (state.scrollTo) {
     const target = document.getElementById(state.scrollTo);
     state.scrollTo = null;
-    if (target) { target.scrollIntoView({ behavior: 'smooth' }); lastPid = pid; return; }
+    if (target) { jumpToSection(target); lastPid = pid; return; }
   }
+  const saved = history.state;
   const tabs = $('.tabs');
-  if (pid && pid === lastPid && tabs) {
+  let focusTarget = view();
+  if (saved?.recordRoute === location.hash && Number.isFinite(saved.recordY)) {
+    scrollTo(0, saved.recordY);
+    if (saved.returnHash) {
+      const matches = [...document.links].filter(anchor => anchor.hash === saved.returnHash);
+      const original = matches[saved.returnIndex];
+      focusTarget = original?.getClientRects().length ? original : matches.find(link => link.getClientRects().length) || view();
+    }
+  } else if (pid && pid === lastPid && tabs) {
     const nav = tabs.closest('.profile-nav');
     const tabHeight = nav && getComputedStyle(nav).position === 'sticky' ? nav.getBoundingClientRect().height : 0;
     // Measure the normal-flow content, not the visually stuck navigation.
@@ -59,8 +88,7 @@ async function route() {
     scrollTo(0, 0);
   }
   lastPid = pid;
-  updateNavUser();
-  view().focus({ preventScroll: true });
+  focusTarget.focus({ preventScroll: true });
 }
 
 /* ---------- Header ---------- */
@@ -81,7 +109,7 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   const id = a.dataset.scroll;
   const el = document.getElementById(id);
-  if (el) el.scrollIntoView({ behavior: 'smooth' });
+  if (el) jumpToSection(el);
   else { state.scrollTo = id; go('#/'); }
 });
 

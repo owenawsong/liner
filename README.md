@@ -26,7 +26,11 @@
 
 **Sleeve turns your Last.fm history or Spotify export into a personal music record.** Follow your taste month by month, find the discoveries that stayed, revisit old favorites, and choose your next record through connections to music you actually play.
 
-**[The website is live on Cloudflare Pages.](https://liner-c7u.pages.dev/)** No installation, Sleeve account, or API key required to try it. The demo opens immediately; your own history takes a little time to prepare.
+You can try the [public release on Cloudflare Pages](https://liner-c7u.pages.dev/) without installing anything or creating a Sleeve account. To run the version in this checkout, follow the [local preview instructions](#run-it-yourself).
+
+### Open a year
+
+Choose one of five sample years on the landing page. Its cover is drawn from recorded plays in the sample history, with one position for each day and longer strokes for busier days. Open the cover, pick a month, then choose an album to see the tracks played during that month. The sample uses real artists and generated plays. Your own record opens with the dates and music in your history.
 
 ### Go deeper than a top ten
 
@@ -34,17 +38,17 @@
 | --- | --- |
 | **When an artist became your artist** | First plays, repeat months, peak listening and a detailed artist history. |
 | **What changed—and what kept coming back** | Equal-period comparisons, rising artists, returns, lasting discoveries and genre history. |
-| **What a year actually sounded like** | Month-by-month timelines, listening eras, any year's review and a shareable year image. |
+| **What a year actually sounded like** | A year of listening with its leading records, a month index, album track lists for the selected period, and links back to those dates. |
 | **What to play after your current rotation** | Catalogue-checked albums and starting tracks connected to recent favorites and older listening. Save, pass, mark already heard or undo. |
 | **Where your listening habits take shape** | Listening clocks, repeat runs, breadth, concentration, audience reach and questions answered from your saved record. |
 
-Start with the **[overview](https://liner-c7u.pages.dev/#/demo)**, follow a **[change](https://liner-c7u.pages.dev/#/demo/evolution)**, or open **[Discover](https://liner-c7u.pages.dev/#/demo/discover)**. The demo uses real music with synthetic plays; it is an example, not someone else's private history.
+**Your music** shows your recent listening. **History** opens the calendar, listening eras, taste changes, charts, insights and listening clock. **Library** has artist, album and song rankings. **Discover** helps you find a record to revisit or try next.
 
 ## Bring your listening
 
-1. **[Open Sleeve](https://liner-c7u.pages.dev/#/start).** Enter an existing Last.fm username, or choose your Spotify history ZIP.
-2. **Let your record come together.** Import progress, artist checks, listening notes and recommendations have separate statuses. Saved checkpoints help an interrupted setup continue; you can explore before optional checks finish.
-3. **Follow what interests you.** Open an artist, compare a period, revisit a record or save something to try next. Your imported record stays in this browser for your next visit.
+1. **Get started.** Enter an existing Last.fm username or choose your Spotify history file.
+2. **Explore while your history imports.** Last.fm opens with recent plays, then fills in older listening in the background. You can follow import progress in your record.
+3. **Pick up where you left off.** Open a saved record from the landing page. Previously imported listening stays available while Sleeve checks for updates.
 
 A new Last.fm account starts tracking future plays; it cannot retrieve earlier Spotify listening. A Spotify export is optional, and Sleeve reads its ZIP **inside your browser**. Direct Spotify is an advanced connection requiring your own developer app—it is not the main setup path. [Data source details](docs/DATA_ACCESS_DECISION.md).
 
@@ -61,11 +65,16 @@ The frontend, analysis, recommendation engine, AI prompts and validators, Pages 
 
 ## Run it yourself
 
-Use **Node.js 22 or 24**:
+Use **Node.js 22 or 24**. To get the default release branch:
 
 ```sh
 git clone https://github.com/owenawsong/liner.git
 cd liner
+```
+
+From the checkout you want to preview, run:
+
+```sh
 npm ci
 npm run preview
 ```

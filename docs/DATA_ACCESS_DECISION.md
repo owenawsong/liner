@@ -19,6 +19,14 @@ Keep direct Spotify connection available as an advanced personal developer-app r
 
 The file is an enhancement, not a signup requirement.
 
+## Combining listening sources
+
+Adding files extends the record. If the profile already has saved plays, the import shows the incoming file dates alongside the saved dates before writing. Older plays, later plays, listening from other services and plays between two files stay available.
+
+A Spotify export supplies the duration and skip details for a matching play. Sleeve pairs occurrences by artist, track and timestamp in chronological order. Extended Spotify timestamps mark the end of a play. Sleeve subtracts its recorded duration to compare the start with a Last.fm scrobble, allowing a minute for timing differences. Spotify recent plays use end timestamps. Each match consumes one occurrence from each source. A different title, a different artist or a timestamp outside the matching window remains a separate play.
+
+Repeated imports of the same export rows are ignored. When basic and extended files contain the same song ending in the same minute, the extended occurrence supplies its details. These rules use the events inside the files, so dates alone never overwrite a span of listening. Different recorded artist names or larger clock offsets can leave separate entries.
+
 ## ListenBrainz status
 
 ListenBrainz is not part of the public onboarding, landing page, or comparison choice. Its extra MetaBrainz account and connection steps add complexity without solving the missing past-history problem. Existing ListenBrainz profiles, imports, and bookmarked links remain readable so saved user data is not broken. Do not pursue a MetaBrainz integration for launch. The earlier outreach draft was not sent.
