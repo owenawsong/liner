@@ -41,7 +41,7 @@ Choose one of five sample years on the landing page. Its cover is drawn from rec
 | **When an artist became your artist** | First plays, repeat months, peak listening and a detailed artist history. |
 | **What changed—and what kept coming back** | Equal-period comparisons, rising artists, returns, lasting discoveries and genre history. |
 | **What a year actually sounded like** | A year of listening with its leading records, a month index, album track lists for the selected period, and links back to those dates. |
-| **What to play after your current rotation** | Catalogue-checked albums and starting tracks connected to recent favorites and older listening. Save, pass, mark already heard or undo. |
+| **What to play after your current rotation** | Find a record you kept playing right after a favorite artist, with the specific track and number of listening days. Discover also surfaces overlooked albums from your archive and checks outside suggestions when the catalogue is available. |
 | **Where your listening habits take shape** | Listening clocks, repeat runs, breadth, concentration, audience reach and questions answered from your saved record. |
 
 **Your music** shows your recent listening. **History** opens the calendar, listening eras, taste changes, charts, insights and listening clock. **Library** has artist, album and song rankings. **Discover** helps you find a record to revisit or try next.

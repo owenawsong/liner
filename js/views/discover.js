@@ -3,7 +3,7 @@ import { onLeave } from '../core.js';
 import { hydrate, critiqueCount } from '../meta.js';
 import { discoverySeeds, rankCandidates, connectionReason, usefulCuration } from '../discovery.js';
 import { buildRecommendations, startingRecords, recommendationOutcome } from '../recommendations.js';
-import { underplayedAlbum } from '../underplayed.js';
+import { pairedRecord, underplayedAlbum } from '../underplayed.js';
 import { getTaste, setTasteItem, tasteKey, tasteExport, importTaste, normalize } from '../taste.js';
 import * as lastfm from '../sources/lastfm.js';
 
@@ -94,12 +94,15 @@ export function discoverView(ctx, banner) {
     if (!alive || !taste) return;
     const openOpinions=new Set($$('.disc-ratings[open]',$('#disc-starts',root)).map(x=>x.dataset.opinionKey));
     starts=startingRecords(pool,albums,catalogue,taste,ctx.A,curation);
-    const labels = { current: 'From a related artist', explore: 'A different direction', revisit: 'From your collection', underplayed: 'A familiar artist, a less-played record' };
+    const labels = { current: 'From a related artist', explore: 'A different direction', revisit: 'From your collection', underplayed: 'A familiar artist, a less-played record', paired: 'Played in sequence' };
     const connected = starts.current || starts.explore;
     if (!starts.revisit || (!connected && !checkingCatalogues)) {
-      starts.underplayed = underplayedAlbum(ctx.A, taste, Number(store.get(editionKey) || 0));
+      const edition = Number(store.get(editionKey) || 0);
+      starts.underplayed = underplayedAlbum(ctx.A, taste, edition);
+      if (!starts.underplayed) starts.paired = pairedRecord(ctx.A, taste, edition, starts.revisit?.album);
     }
-    const rows = starts.revisit ? [starts.revisit, connected || starts.underplayed] : [starts.underplayed, connected];
+    const local = starts.underplayed || starts.paired;
+    const rows = starts.revisit ? [starts.revisit, connected || local] : [local, connected];
     const available = rows.filter(Boolean);
     $('#disc-starts',root).innerHTML=available.length ? available.map(x=>{
       const label=labels[x.lane], album=x.album, track=x.track;
@@ -107,10 +110,10 @@ export function discoverView(ctx, banner) {
       const group=album?.group;
       return `<article class="disc-start disc-start--${x.lane}"><div class="disc-start__mast"><span class="disc-lane-label">${label}</span></div>
         <div class="disc-start__cover">${sleeve(album?.name || x.artist,x.artist,{size:260,kind:album?'album':'artist'})}</div>
-        <div class="disc-start__body"><span class="label">${album ? `${esc(group?.type || 'FROM YOUR HISTORY')}${group?.date?` · ${esc(group.date.slice(0,4))}`:''}` : 'START WITH A TRACK'}</span>
+        <div class="disc-start__body">${group?.type ? `<span class="label">${esc(group.type)}${group.date ? ` · ${esc(group.date.slice(0,4))}` : ''}</span>` : ''}
         <h3>${x.recorded && album && ctx.L.album ? `<a href="${ctx.L.album(album.name, x.artist)}">${esc(album.name)}</a>` : esc(album?.name || track?.name || x.artist)}</h3><p class="disc-start__artist">${esc(x.artist)}</p>
         <p class="disc-start__why">${esc(x.reason)}</p>
-        ${track ? `<div class="disc-start__track"><span class="label">${x.recorded?'YOUR MOST PLAYED TRACK':album?'OR TRY THIS TRACK':'START WITH THIS TRACK'}</span><a data-start-listen="${x.lane}" href="${spotifySearch(track.name,x.artist)}" target="_blank" rel="noopener"><b>${esc(track.name)}</b><span aria-hidden="true">↗</span></a><small>${x.recorded?`${num(track.plays)} plays in your record`:track.listeners?`${compact(track.listeners)} Last.fm track listeners · artist catalogue`:'From the artist’s Last.fm catalogue'}</small></div>`:''}
+        ${track ? `<div class="disc-start__track"><span class="label">${x.lane==='paired'?'A TRACK FROM THE SEQUENCE':x.recorded?'YOUR MOST PLAYED TRACK':album?'OR TRY THIS TRACK':'START WITH THIS TRACK'}</span><a data-start-listen="${x.lane}" href="${spotifySearch(track.name,x.artist)}" target="_blank" rel="noopener"><b>${esc(track.name)}</b><span aria-hidden="true">↗</span></a><small>${x.recorded?`${num(track.plays)} ${track.plays===1?'play':'plays'} in your record`:track.listeners?`${compact(track.listeners)} Last.fm track listeners · artist catalogue`:'From the artist’s Last.fm catalogue'}</small></div>`:''}
         <div class="disc-start__actions"><a class="btn btn--sm" data-start-listen="${x.lane}" href="${spotifySearch(album?.name || track?.name || '',x.artist)}" target="_blank" rel="noopener">Find on Spotify ↗</a><div data-key="${esc(tasteKey(item.kind,item.name,item.artist))}"><button type="button" data-judge="saved" data-start-outcome="${x.lane}" aria-pressed="${feedback(item).status==='saved'}">${feedback(item).status==='saved'?'✓ Saved':'Save for later'}</button>${x.recorded?'':`<button type="button" data-judge="known" data-start-outcome="${x.lane}">Already heard</button>`}<button type="button" data-judge="hidden" data-start-outcome="${x.lane}">Pass</button></div></div>
         ${album?ratingsReviewsHTML(album.name,x.artist,group,album.reviews||0):''}</div></article>`;
     }).join('') : checkingCatalogues

@@ -72,7 +72,7 @@ export async function renderProfile({ pid, source, name, tab = 'overview', args 
   ctx.prepared = A ? await preparedProfile(pid,A) : null;
   if (ctrl.signal.aborted) return;
   if (A && !ctx.prepared) startPreparation(ctx);
-  const current = DETAIL[tab] || tab;
+  const current = tab === 'album' && args[2] ? 'history' : DETAIL[tab] || tab;
   view().innerHTML = `
     <div class="wrap">${header(ctx)}</div>
     ${profileNavHTML(pid,current)}
