@@ -5,6 +5,8 @@ import { homeComparisonHTML, bindHomeComparison } from '../home-compare.js';
 import { albumHref } from '../history-links.js';
 
 let selectedYear = coverYears[0].year;
+const chartTypes = {albums:'Albums', artists:'Artists', tracks:'Tracks'};
+let selectedChart = 'albums';
 let selectedMonth = null;
 let selectedSequence = 0;
 const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -33,7 +35,7 @@ export function monthChartHTML(record, month = focusMonth(record)) {
   const maximum = Math.max(1, ...record.months.map(item => item.plays));
   const step = maximum > 1000 ? 500 : maximum > 400 ? 200 : maximum > 100 ? 50 : 10;
   const scale = Math.ceil(maximum / step) * step;
-  return `<div class="front-chart__plot"><div class="front-chart__count"><strong>${num(record.plays)}</strong><span>plays in ${record.year}</span></div>
+  return `<div class="front-chart__plot"><div class="front-chart__count"><strong>${num(record.plays)}</strong><span>plays in <a href="#/demo/history/${record.year}">${record.year}</a></span></div>
     <div class="front-chart__body"><div class="front-chart__axis" aria-hidden="true"><span>${num(scale)}</span><span>${num(scale/2)}</span><span>0</span></div>
       <div class="front-chart__bars" role="group" aria-label="Choose a month in ${record.year}" aria-describedby="front-month-keys">${record.months.map(item => {
         const label = monthNames[item.month-1];
@@ -55,14 +57,22 @@ export function sequenceHTML(pick) {
       <a class="front-text-link" href="${albumURL}">See the album in ${pick.year} ${icon.arrow}</a></div>`;
 }
 
-export function sampleShelf(record) {
-  return record.albums.map(({ title, artist, plays }, index) => {
-    const href = albumHref('demo', artist, title, record.year);
-    const image = sleeve(title, artist, { kind: 'album', size: 420, eager: true, priority: index === 0 });
+export function sampleShelf(record, type = 'albums') {
+  return record[type].map((item, index) => {
+    const artistChart = type === 'artists';
+    const title = artistChart ? item.name : item.title;
+    const artist = artistChart ? item.name : item.artist;
+    const track = type === 'tracks';
+    const href = artistChart ? hrefFor('demo','artist/'+encodeURIComponent(artist))
+      : track ? songHref(artist,title) : albumHref('demo',artist,title,record.year);
+    const image = sleeve(track ? item.album || title : title, artist, {
+      kind: artistChart ? 'artist' : track && !item.album ? 'track' : 'album',
+      size: 420, eager: true, priority: index === 0,
+    });
     return `<li><a class="shelf-record" href="${href}">
       <span class="shelf-record__image">${image}</span>
-      <span class="shelf-record__caption"><span class="shelf-record__name"><strong>${esc(title)}</strong><span>${esc(artist)}</span></span>
-        <span class="shelf-record__count">${num(plays)} plays</span></span>
+      <span class="shelf-record__caption"><span class="shelf-record__name"><strong>${esc(title)}</strong>${artistChart?'':'<span>'+esc(artist)+'</span>'}</span>
+        <span class="shelf-record__count">${playCount(item.plays)}</span></span>
     </a></li>`;
   }).join('');
 }
@@ -103,24 +113,27 @@ export function renderHome() {
   const saved = profiles.list().filter(item => item.pid !== 'demo');
   root.innerHTML = `<div class="wrap archive-front">
     <header class="archive-front__intro">
-      <h1>Your listening history</h1>
-      <div class="archive-front__action"><p>See what you played, how your taste changed, and which records you keep playing together.</p>
-        <a class="btn btn--ink" href="#/start">Get started ${icon.arrow}</a></div>
+      <div class="front-title"><p>Free to use <span aria-hidden="true">·</span> <a href="https://github.com/owenawsong/liner">Open source ${icon.out}</a></p>
+        <h1>Your music stats, <span>year by year.</span></h1></div>
+      <div class="archive-front__action"><p>Bring your Spotify export or Last.fm history. See your top artists and albums, then go back to the month you first played a favorite song.</p>
+        <div class="front-actions"><a class="btn btn--ink" href="#/start">Get started ${icon.arrow}</a>
+          <a class="front-demo-link" href="#/demo">Explore the demo ${icon.arrow}</a></div></div>
     </header>
     ${savedRecords(saved)}
-    <nav class="front-contents" aria-label="Explore the sample listening history">
-      <a href="#/" data-scroll="features">Albums</a><a href="#/" data-scroll="front-months">Months</a><a href="#/" data-scroll="front-compare">Compare years</a><a href="#/" data-scroll="front-discover">Discover</a><a href="#/" data-scroll="front-tools">More tools</a>
-    </nav>
     <section id="features" class="front-shelf" aria-labelledby="shelf-title">
-      <div class="front-shelf__head"><h2 id="shelf-title">Sample library</h2>
+      <div class="front-shelf__head"><div class="front-shelf__choice"><h2 id="shelf-title">Sample charts</h2>
+        <div class="shelf-types" role="group" aria-label="Rank by category">${Object.entries(chartTypes).map(([key,label]) =>
+          `<button type="button" data-chart-type="${key}" aria-pressed="${key===selectedChart}" aria-controls="year-selection">${label}</button>`).join('')}</div></div>
         <div class="front-shelf__years" role="group" aria-label="Sample listening year">${coverYears.map(item =>
           `<button type="button" aria-pressed="${item.year === record.year}" data-preview-year="${item.year}">${item.year}</button>`).join('')}</div></div>
       <div id="year-selection">
-        <p class="sr" id="shelf-announcement" role="status">Most played albums of ${record.year} in the sample history.</p>
-        <ol class="front-shelf__albums" aria-label="Most played sample albums">${sampleShelf(record)}</ol>
-        <div class="front-shelf__foot"><p>Real releases, ranked by plays in a sample listening history.</p><a class="shelf-year-link" href="#/demo/history/${record.year}">Explore ${record.year} ${icon.arrow}</a></div>
+        <ol class="front-shelf__albums" aria-label="Top three ${selectedChart} of ${record.year}">${sampleShelf(record,selectedChart)}</ol>
+        <div class="front-shelf__foot"><p id="shelf-announcement" role="status">Top three ${selectedChart} from ${playCount(record.plays)} in the ${record.year} sample.</p><a class="shelf-year-link" href="#/demo/top/${selectedChart}/in/y${record.year}">See all ${selectedChart} in ${record.year} ${icon.arrow}</a></div>
       </div>
     </section>
+    <nav class="front-contents" aria-label="More from the sample history">
+      <a href="#/" data-scroll="front-months">Months</a><a href="#/" data-scroll="front-compare">Compare years</a><a href="#/" data-scroll="front-discover">Discover</a><a href="#/" data-scroll="front-tools">More tools</a>
+    </nav>
     <section id="front-months" class="front-chapter" aria-labelledby="front-months-title">
       <header class="front-chapter__head"><div><h2 id="front-months-title">Month by month</h2><p>Pick a month to see the records behind the total.</p></div>
         <label class="front-select">Sample year <select id="front-chart-year">${coverYears.map(y=>`<option value="${y.year}"${y.year===record.year?' selected':''}>${y.year}</option>`).join('')}</select></label></header>
@@ -147,13 +160,14 @@ export function renderHome() {
         <a href="#/demo/insights"><span><small>Listening insights</small><b>Which discoveries stuck around?</b></span>${icon.arrow}</a></div></div>
     </section>
     <section id="sources" class="front-sources" aria-labelledby="source-title">
-      <h2 id="source-title">Bring your history</h2>
+      <div><h2 id="source-title">See your own stats</h2><p class="front-sources__note">Choose where your plays come from. No Sleeve account needed.</p></div>
       <div class="front-sources__choices">
         <a href="#/start/file"><span><strong>Spotify</strong><small>Import your listening history ZIP or JSON files.</small></span>${icon.arrow}</a>
         <a href="#/start/lastfm"><span><strong>Last.fm</strong><small id="front-lastfm-status">Check availability for your public profile.</small></span>${icon.arrow}</a>
       </div>
     </section>
     <section class="front-faq" id="faq" aria-labelledby="faq-title"><h2 id="faq-title">Questions</h2><div>
+      <details><summary>What’s included for free?</summary><p>Every chart, your full imported history, and Discover. Sleeve’s code is MIT-licensed, and you can <a href="https://github.com/owenawsong/liner#run-it-yourself">run your own copy</a>. Optional AI liner notes use a shared daily allowance.</p></details>
       <details><summary>Can I start without a history file?</summary><p>Explore the sample library, or connect Spotify to Last.fm to start recording future plays. For past Spotify listening, request a copy of your history. <a href="#/start/none">Set up tracking</a></p></details>
       <details><summary>Who can see my listening history?</summary><p>Imported plays stay in this browser. Artwork lookups send album or artist names to music services. Optional AI notes send a listening summary. <a href="#/privacy">Privacy details</a></p></details>
       <details><summary>Where does the sample music come from?</summary><p>The albums are real. Their play counts come from a generated listening history. The sample shelf counts plays of 30 seconds or more.</p></details>
@@ -164,17 +178,31 @@ export function renderHome() {
   const years = $('.front-shelf__years',root);
   const chart = $('#front-chart',root);
   const yearSelect = $('#front-chart-year',root);
+  const categories = $('.shelf-types',root);
+  function updateShelf(next) {
+    const list = $('.front-shelf__albums',root);
+    list.innerHTML = sampleShelf(next,selectedChart);
+    list.setAttribute('aria-label',`Top three ${selectedChart} of ${next.year}`);
+    list.scrollLeft = 0;
+    $('#shelf-announcement',root).textContent = `Top three ${selectedChart} from ${playCount(next.plays)} in the ${next.year} sample.`;
+    const fullChart = $('.shelf-year-link',root);
+    fullChart.href = hrefFor('demo',`top/${selectedChart}/in/y${next.year}`);
+    fullChart.innerHTML = `See all ${selectedChart} in ${next.year} ${icon.arrow}`;
+  }
+  categories.addEventListener('click',event => {
+    const button = event.target.closest('[data-chart-type]');
+    if (!button || selectedChart === button.dataset.chartType) return;
+    selectedChart = button.dataset.chartType;
+    for (const option of categories.querySelectorAll('button')) option.setAttribute('aria-pressed',String(option===button));
+    updateShelf(coverYears.find(item => item.year === selectedYear));
+  });
   function chooseYear(year) {
     const next = coverYears.find(item => item.year === year);
     if (!next || next.year === selectedYear) return;
     selectedYear = next.year;
     selectedMonth = null;
     for (const option of years.querySelectorAll('button')) option.setAttribute('aria-pressed', String(Number(option.dataset.previewYear) === year));
-    $('.front-shelf__albums', root).innerHTML = sampleShelf(next);
-    $('#shelf-announcement', root).textContent = `Most played albums of ${next.year} in the sample history.`;
-    const yearLink = $('.shelf-year-link', root);
-    yearLink.href = hrefFor('demo', 'history/' + next.year);
-    yearLink.innerHTML = `Explore ${next.year} ${icon.arrow}`;
+    updateShelf(next);
     yearSelect.value = String(year);
     chart.innerHTML = monthChartHTML(next);
   }

@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <strong>Your favorite artist was not always your favorite artist.</strong><br>
-  Find the first plays, the years that belonged to them, and the records waiting for another listen.
+  <strong>Free, open-source music stats for your Spotify export or Last.fm history.</strong><br>
+  Rank your artists and albums, find your first play of a favorite song, and compare your listening year by year.
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@ You can try the [public release on Cloudflare Pages](https://liner-c7u.pages.dev
 
 ### Take the sample for a spin
 
-On the front page, pick a year and click a month to find its most-played album and tracks. Each cover opens that album’s listening record for the dates you chose. Compare any two sample years to see which artists gained or lost the biggest share of listening, or pick an artist and see which album kept coming on next. The albums and artwork are real. The sample listening history is generated.
+On the front page, switch between the top artists, albums and tracks for five sample years. Pick a month to find its most-played album, compare two years to see who gained or lost the biggest share of listening, or pick an artist and see which album kept coming on next. The albums and artwork are real. The sample listening history is generated.
 
 Inside a library, search an artist, album or track by name, or pick an hour on the listening clock to see the songs behind it. Both views have links you can bookmark. Personal history stays in the browser where you imported it.
 

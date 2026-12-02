@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSamplePreview } from '../scripts/build-year-covers.mjs';
 import { coverYears, sampleSequences } from '../js/cover-years.js';
-import { analyze } from '../js/analysis.js';
+import { analyze, topIn } from '../js/analysis.js';
+import { cataloguePicture, releaseArt } from '../js/release-art.js';
 
 globalThis.window = {};
 globalThis.location = {protocol:'http:', hostname:'localhost'};
@@ -23,6 +24,12 @@ test('precomputed years agree with the local-calendar archive and the linked mon
       assert.equal(year.months.reduce((sum,m) => sum + m.plays, 0), year.plays);
       assert.equal(Object.values(year.artistPlays).reduce((a,b) => a+b, 0), year.plays);
       assert.equal(record.years.find(y => y.y === year.year).n, year.plays);
+      const from = new Date(year.year,0,1).getTime(), to = new Date(year.year+1,0,1).getTime();
+      assert.deepEqual(year.artists, topIn(record,'artists',from,to,3).map(({name,plays}) => ({name,plays})));
+      assert.deepEqual(year.tracks, topIn(record,'tracks',from,to,3)
+        .map(({name,artist,album,plays}) => ({title:name,artist,album,plays})));
+      for (const artist of year.artists) assert.ok(cataloguePicture('artist',artist.name,artist.name),artist.name);
+      for (const track of year.tracks) assert.ok(releaseArt(track.album,track.artist),track.title);
     }
     const feb = coverYears.find(y => y.year === 2022).months[1];
     const ctx = {pid:'demo', source:'demo', A:record};
@@ -49,6 +56,13 @@ test('month snapshots handle partial years, plays without album titles, differen
   ];
   const {coverYears:[year],sampleSequences} = buildSamplePreview(rows,[2020],[]);
   assert.equal(year.plays,7);
+  assert.deepEqual(year.artists,[{name:'A',plays:4},{name:'B',plays:3}]);
+  // The second and third tracks tie; the earlier play ranks first as in the Library.
+  assert.deepEqual(year.tracks,[
+    {title:'One',artist:'A',album:'Live',plays:2},
+    {title:'Two',artist:'A',album:'Live',plays:1},
+    {title:'Other artist',artist:'B',album:'Live',plays:1},
+  ]);
   assert.deepEqual(year.artistPlays,{A:4,B:3});
   assert.equal(year.months.length,12);
   assert.deepEqual(year.months[0],{month:1,plays:0,album:null,tracks:[]});
@@ -56,6 +70,20 @@ test('month snapshots handle partial years, plays without album titles, differen
     tracks:[{title:'One',plays:2},{title:'Two',plays:1}]});
   assert.deepEqual(year.months[2],{month:3,plays:1,album:null,tracks:[]});
   assert.deepEqual(sampleSequences,[]);
+});
+
+test('ranked tracks with a shared title keep their artist and never borrow cover art', () => {
+  const rows = ['A','B','Skip'].map((artist,i) => ({
+    t:new Date(2021,0,1,i).getTime(), artist, album:i===0?'Record':null,
+    track:'Title', ms:i===2?29999:30000,
+  }));
+  const {coverYears:[year,empty]} = buildSamplePreview(rows,[2021,2022],[]);
+  assert.deepEqual(year.tracks,[
+    {title:'Title',artist:'A',album:'Record',plays:1},
+    {title:'Title',artist:'B',album:null,plays:1},
+  ]);
+  assert.deepEqual(empty.tracks,[]);
+  assert.deepEqual(empty.artists,[]);
 });
 
 test('the sequence evidence counts separate listening dates and actual album-track plays within the stated year', async () => {

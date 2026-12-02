@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coverYears, sampleSequences } from '../js/cover-years.js';
 import { sampleArchive } from '../js/sources/demo.js';
-import { releaseArt } from '../js/release-art.js';
+import { cataloguePicture, releaseArt } from '../js/release-art.js';
 
 globalThis.window = {};
 globalThis.location = { protocol: 'http:', hostname: 'localhost' };
@@ -43,6 +43,25 @@ test('monthly previews retain all twelve keyboard targets and link the chosen re
     }
     const peak = year.months.reduce((high,month)=>month.plays>high.plays?month:high);
     assert.ok(monthChartHTML(year).includes(`data-sample-month="${peak.month}" aria-pressed="true"`));
+  }
+});
+
+test('artist and track charts show their own artwork, play count and working detail route for every year', () => {
+  for (const year of coverYears) {
+    for (const type of ['artists','tracks']) {
+      const html = sampleShelf(year,type);
+      const entries = html.split('<li>').slice(1);
+      assert.equal(entries.length,3);
+      for (const [index,entry] of entries.entries()) {
+        const item = year[type][index];
+        const artist = type === 'artists' ? item.name : item.artist;
+        const route = type === 'artists' ? 'artist/'+encodeURIComponent(artist) : 'song/'+encodeURIComponent(artist)+'/'+encodeURIComponent(item.title);
+        const art = type === 'artists' ? cataloguePicture('artist',artist,artist) : releaseArt(item.album,artist);
+        assert.ok(art && entry.includes(`src="${art}"`));
+        assert.ok(entry.includes(`href="#/demo/${route}"`));
+        assert.ok(entry.includes(`${item.plays.toLocaleString('en')} plays`));
+      }
+    }
   }
 });
 

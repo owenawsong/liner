@@ -42,7 +42,11 @@ export function buildSamplePreview(rows, years = shelfYears, examples = sequence
     const start = lowerBound(record.rows, from);
     const end = lowerBound(record.rows, to);
     const months = Array.from({length:12}, (_,i) => monthlySnapshot(record, year, i + 1));
-    const artistPlays = Object.fromEntries(topIn(record, 'artists', from, to, Infinity).map(a => [a.name, a.plays]));
+    const artistRanks = topIn(record, 'artists', from, to, Infinity);
+    const artistPlays = Object.fromEntries(artistRanks.map(a => [a.name, a.plays]));
+    const artists = artistRanks.slice(0,3).map(({name,plays}) => ({name,plays}));
+    const tracks = topIn(record, 'tracks', from, to, 3).map(({name,artist,album,plays}) =>
+      ({title:name, artist, album:album || null, plays}));
     if (examples.includes(year) && end > start) {
       // Restrict both the recent favorites and historical sequences to the displayed year.
       const paired = pairedRecord({rows:record.rows.slice(start, end), to:record.rows[end - 1].t}, noOpinions);
@@ -51,7 +55,7 @@ export function buildSamplePreview(rows, years = shelfYears, examples = sequence
         track:paired.track.name, days:paired.dates, withinMinutes:30, trackPlays:paired.track.plays,
       });
     }
-    return {year, albums:albumLeaders(record, from, to, 3), plays:end - start, artistPlays, months};
+    return {year, albums:albumLeaders(record, from, to, 3), artists, tracks, plays:end - start, artistPlays, months};
   });
   return {coverYears, sampleSequences};
 }

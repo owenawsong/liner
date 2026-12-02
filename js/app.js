@@ -9,6 +9,7 @@ import { hydrate, retryArtwork } from './meta.js';
 /* ---------- Router ---------- */
 let lastPid = null;
 let routeSeq = 0;
+const homeTitle = document.title;
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 // Attach the scroll position to the actual browser entry, so repeated visits
 // to the same album can return to different months.
@@ -67,7 +68,8 @@ async function route() {
   }
   if (seq !== routeSeq) return;
   const heading = $('#tab h1, #tab h2') || $('h1', view());
-  document.title = heading?.textContent.trim() ? `${heading.textContent.trim()} · Sleeve` : 'Sleeve';
+  const headingText = heading?.textContent.trim();
+  document.title = !a ? homeTitle : headingText ? `${headingText} · Sleeve` : 'Sleeve';
   updateNavUser();
   if (state.scrollTo) {
     const target = document.getElementById(state.scrollTo);
