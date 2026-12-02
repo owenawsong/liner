@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import JSZip from 'jszip';
 import { readExport } from '../js/export.js';
 import { analyze } from '../js/analysis.js';
@@ -49,4 +51,43 @@ test('mixed service exports cannot silently double-count a listening history', a
   const spotify = jsonFile([play('2026-09-01T10:00:00Z')]);
   const brainz = jsonFile([{ listened_at: 1756720800, track_metadata: { track_name: 'Synthetic track', artist_name: 'Release QA Alpha' } }], 'listens.json');
   await assert.rejects(readExport([spotify, brainz]), /not both at once/);
+});
+
+test('ZIP imports load the actual browser distribution once, and retry after an offline miss', async t => {
+  const originalWindow = globalThis.window;
+  const originalDocument = globalThis.document;
+  t.after(() => {
+    globalThis.window = originalWindow;
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  });
+  const home = readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  assert.doesNotMatch(home,/<script[^>]+src="[^"]*jszip/i);
+  const vendor = readFileSync(new URL('../node_modules/jszip/dist/jszip.min.js',import.meta.url),'utf8');
+  const files = await Promise.all(['First','Second'].map(track => archive({
+    'history/Streaming_History_Audio.json':[play('2026-09-02T10:00:00Z',{master_metadata_track_name:track})]
+  })));
+  const paths = [];
+  let offline = true;
+  globalThis.window = {};
+  globalThis.document = {
+    createElement(tag) { assert.equal(tag,'script'); return {remove() {}}; },
+    head: {append(script) {
+      paths.push(script.src);
+      queueMicrotask(() => {
+        if (offline) return script.onerror();
+        runInNewContext(vendor,{window:globalThis.window,Uint8Array,ArrayBuffer,setTimeout,clearTimeout,setImmediate});
+        script.onload();
+      });
+    }}
+  };
+  const imported = await readExport([jsonFile([play('2026-09-01T10:00:00Z')])]);
+  assert.equal(imported.rows.length,1);
+  assert.equal(paths.length,0);
+  await assert.rejects(readExport([files[0]]),/Reconnect and try again, or unzip/);
+  offline = false;
+  const both = await Promise.all(files.map(file=>readExport([file])));
+  assert.equal(paths.length,2); // One failed request, one shared successful retry.
+  assert.ok(paths.every(path=>path===new URL('../assets/vendor/jszip.min.js',import.meta.url).href));
+  assert.deepEqual(both.map(data=>data.rows[0].track),['First','Second']);
 });

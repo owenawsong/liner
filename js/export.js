@@ -6,6 +6,32 @@ const HISTORY_FILE = /(Streaming_History_Audio|StreamingHistory_music|StreamingH
 const LB_FILE = /(^|\/)(listens[^/]*\.json|[^/]*\.jsonl)$/i;
 const wanted = (n) => HISTORY_FILE.test(n) || LB_FILE.test(n);
 
+let zipReaderPromise;
+function loadZipReader() {
+  if (window.JSZip?.loadAsync) return Promise.resolve(window.JSZip);
+  if (!zipReaderPromise) {
+    zipReaderPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = new URL('../assets/vendor/jszip.min.js', import.meta.url).href;
+      const unavailable = () => {
+        script.remove();
+        reject(new Error('The ZIP reader is unavailable. Reconnect and try again, or unzip the archive and choose the listening-history JSON files.'));
+      };
+      script.onerror = unavailable;
+      script.onload = () => {
+        if (!window.JSZip?.loadAsync) return unavailable();
+        script.remove();
+        resolve(window.JSZip);
+      };
+      document.head.append(script);
+    }).catch(error => {
+      zipReaderPromise = null;
+      throw error;
+    });
+  }
+  return zipReaderPromise;
+}
+
 export async function readExport(files, onProgress = () => {}) {
   const chunks = [];
   const skipped = [];
@@ -13,11 +39,11 @@ export async function readExport(files, onProgress = () => {}) {
   for (let i = 0; i < all.length; i++) {
     const f = all[i];
     if (/\.zip$/i.test(f.name) || /zip/.test(f.type)) {
-      if (!window.JSZip) throw new Error("The ZIP reader didn't load. Check your connection and refresh the page.");
       let zip;
       onProgress(`Opening ${f.name}`);
+      const reader = await loadZipReader();
       await new Promise((resolve) => setTimeout(resolve, 0));
-      try { zip = await window.JSZip.loadAsync(f); } catch { throw new Error(`"${f.name}" isn't a ZIP file Sleeve can open.`); }
+      try { zip = await reader.loadAsync(f); } catch { throw new Error(`"${f.name}" isn't a ZIP file Sleeve can open.`); }
       const names = Object.keys(zip.files).filter((n) => wanted(n) && !zip.files[n].dir);
       for (let j = 0; j < names.length; j++) {
         const label = names[j].split('/').pop();

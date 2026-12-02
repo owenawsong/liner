@@ -70,6 +70,10 @@
 .history-comparison :is(th,td) { text-align:right; padding:8px; border-bottom:1px solid var(--line); }
 .history-comparison :is(th,td):first-child { text-align:left; padding-left:0; overflow-wrap:anywhere; }
 .history-comparison td small { color:var(--ink-2); white-space:nowrap; }
+.history-comparison [data-more-changes] { margin-top:14px; }
+.history-comparison [data-more-changes][hidden] { display:none; }
+.history-comparison abbr { text-decoration:none; }
+.route-loading { padding-block:4rem; color:var(--ink-2); }
 .history-album-hero { display:grid; grid-template-columns:minmax(140px,330px) minmax(0,1fr); align-items:end; gap:clamp(20px,4vw,60px); margin:12px 0 clamp(34px,5vw,68px); }
 .history-album-hero h2 { margin:8px 0 6px; max-width:18ch; }
 .history-album-artist { font-size:clamp(18px,2.3vw,31px); text-decoration:none; }

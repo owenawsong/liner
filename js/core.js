@@ -2,7 +2,6 @@ import { $, store, idb } from './ui.js';
 import * as lastfm from './sources/lastfm.js';
 import * as listenbrainz from './sources/listenbrainz.js';
 import * as spotify from './sources/spotify.js';
-import { sampleArchive } from './sources/demo.js';
 import { analyze } from './analysis.js';
 import { combineListeningRows } from './archive-merge.js';
 import { clearTaste } from './taste.js';
@@ -47,6 +46,8 @@ export async function getArchive(pid) {
   if (cache.has(pid)) return cache.get(pid).archive;
   let a;
   if (pid === 'demo') {
+    const { sampleArchive } = await import('./sources/demo.js');
+    if (cache.has(pid)) return cache.get(pid).archive;
     const rows = sampleArchive();
     a = { export: { rows, extended: true, from: rows[0].t, to: rows[rows.length - 1].t, sample: true, podcasts: 0 }, live: null, ver: 1 };
   } else {

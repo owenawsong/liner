@@ -1,13 +1,7 @@
 import { $, $$, esc, avatar, store, toast } from './ui.js';
 import { SOURCES, view, leave, go, pidFor, hrefFor, profiles, state } from './core.js';
 import { renderHome } from './views/home.js';
-import { renderConnect } from './views/connect.js';
-import { renderProfile } from './views/profile.js';
-import { renderCompare } from './views/compare.js';
-import { renderStart } from './views/start.js';
-import { renderSettings, renderPrivacy } from './views/settings.js';
 import { themeButtons, setTheme } from './theme.js';
-import { handleFiles } from './actions.js';
 import * as lastfm from './sources/lastfm.js';
 import * as spotify from './sources/spotify.js';
 import { hydrate, retryArtwork } from './meta.js';
@@ -42,16 +36,28 @@ async function route() {
   $('#menu-btn').setAttribute('aria-expanded', 'false');
   $('#menu-btn').setAttribute('aria-label', 'Open menu');
   let pid = null;
+  // Module loading can outlive a visit, especially on a cold mobile connection.
+  // Only the current route may mount its view or announce that it is loading.
+  async function openView(module, method, ...args) {
+    const waiting = setTimeout(() => {
+      if (seq === routeSeq) view().innerHTML = '<div class="wrap"><p class="route-loading" role="status">Opening page…</p></div>';
+    }, 220);
+    try {
+      const page = await module;
+      if (seq === routeSeq) return page[method](...args);
+    } finally {
+      clearTimeout(waiting);
+    }
+  }
   try {
     if (!a) await renderHome();
-    else if (a === 'demo' || a === 'file' || a === 'spotify') { pid = a; await renderProfile({ pid: a, source: a, tab: b, args: parts.slice(2) }); }
-    else if (a === 'u' && SOURCES[b] && c) { pid = pidFor(b, c); await renderProfile({ pid, source: b, name: c, tab: d, args: parts.slice(4) }); }
-    else if (a === 'start') renderStart(b || '');
-    else if (a === 'settings') renderSettings();
-    else if (a === 'privacy') renderPrivacy();
-    else if (a === 'compare') renderCompare(b, c || '', d || '');
-    else if (a === 'connect') renderConnect(b || 'lastfm', Number(c) || 1);
-    else if (a === 'setup') renderConnect('lastfm', Number(b) || 1);
+    else if (a === 'demo' || a === 'file' || a === 'spotify') { pid = a; await openView(import('./views/profile.js'),'renderProfile',{ pid: a, source: a, tab: b, args: parts.slice(2) }); }
+    else if (a === 'u' && SOURCES[b] && c) { pid = pidFor(b, c); await openView(import('./views/profile.js'),'renderProfile',{ pid, source: b, name: c, tab: d, args: parts.slice(4) }); }
+    else if (a === 'start') await openView(import('./views/start.js'),'renderStart',b || '');
+    else if (a === 'settings' || a === 'privacy') await openView(import('./views/settings.js'),a === 'settings' ? 'renderSettings' : 'renderPrivacy');
+    else if (a === 'compare') await openView(import('./views/compare.js'),'renderCompare',b, c || '', d || '');
+    else if (a === 'connect') await openView(import('./views/connect.js'),'renderConnect',b || 'lastfm', Number(c) || 1);
+    else if (a === 'setup') await openView(import('./views/connect.js'),'renderConnect','lastfm', Number(b) || 1);
     else if (a === 'history') go('#/connect/file');
     else await renderHome();
   } catch (e) {
@@ -163,11 +169,22 @@ function initDrop() {
   addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; depth++; veil.hidden = false; });
   addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth) veil.hidden = true; });
   addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
-  addEventListener('drop', (e) => {
+  addEventListener('drop', async (e) => {
     depth = 0; veil.hidden = true;
     if (!e.dataTransfer?.files.length) return;
     e.preventDefault();
-    handleFiles(e.dataTransfer.files, null);
+    const files = Array.from(e.dataTransfer.files);
+    const origin = location.hash, destination = state.pid, sequence = routeSeq;
+    try {
+      const { handleFiles } = await import('./actions.js');
+      if (location.hash !== origin || state.pid !== destination || sequence !== routeSeq) {
+        toast('The page changed. Drop the file on the history you want to update.');
+        return;
+      }
+      await handleFiles(files, null);
+    } catch {
+      toast('The import could not open. Try again from Get started.', 'bad');
+    }
   });
 }
 
@@ -201,5 +218,7 @@ async function boot() {
 boot();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  const register = () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  if (document.readyState === 'complete') register();
+  else addEventListener('load',register,{once:true});
 }

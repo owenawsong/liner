@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coverYears } from '../js/cover-years.js';
+import { coverYears, sampleSequences } from '../js/cover-years.js';
 import { sampleArchive } from '../js/sources/demo.js';
 import { releaseArt } from '../js/release-art.js';
 
 globalThis.window = {};
 globalThis.location = { protocol: 'http:', hostname: 'localhost' };
-const { sampleShelf } = await import('../js/views/home.js');
+const { sampleShelf, monthChartHTML, sequenceHTML } = await import('../js/views/home.js');
 const { albumHref } = await import('../js/views/history.js');
 
 test('each sample shelf shows the actual three most played albums and opens its own year', () => {
@@ -28,5 +28,31 @@ test('each sample shelf shows the actual three most played albums and opens its 
       assert.ok(url && html.includes(`src="${url}"`));
     }
     assert.equal((html.match(/fetchpriority="high"/g) || []).length, 1);
+  }
+});
+
+test('monthly previews retain all twelve keyboard targets and link the chosen release to the selected month', () => {
+  for (const year of coverYears) {
+    for (const month of year.months) {
+      const html = monthChartHTML(year,month);
+      assert.equal((html.match(/data-sample-month=/g)||[]).length,12);
+      assert.equal((html.match(/tabindex="0"/g)||[]).length,1);
+      assert.ok(html.includes(`data-sample-month="${month.month}" aria-pressed="true" tabindex="0"`));
+      assert.ok(html.includes(`href="#/demo/history/${year.year}/${String(month.month).padStart(2,'0')}"`));
+      if (month.album) assert.ok(html.includes(albumHref('demo',month.album.artist,month.album.title,year.year,month.month)));
+    }
+    const peak = year.months.reduce((high,month)=>month.plays>high.plays?month:high);
+    assert.ok(monthChartHTML(year).includes(`data-sample-month="${peak.month}" aria-pressed="true"`));
+  }
+});
+
+test('sequence examples disclose their year, count and time window and open that exact release', () => {
+  for (const pick of sampleSequences) {
+    const html = sequenceHTML(pick);
+    assert.ok(html.includes(`${pick.days} different days</strong> in ${pick.year}`));
+    assert.ok(html.includes(`within ${pick.withinMinutes} minutes`));
+    assert.ok(html.includes(albumHref('demo',pick.artist,pick.album,pick.year)));
+    assert.ok(html.includes(`href="#/demo/song/${encodeURIComponent(pick.artist)}/${encodeURIComponent(pick.track)}"`));
+    assert.ok(html.includes(`src="${releaseArt(pick.album,pick.artist)}"`));
   }
 });

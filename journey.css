@@ -135,6 +135,28 @@ body:is([data-page="settings"],[data-page="privacy"]) .settings__head h1 { font:
 .library-kinds a[aria-current] { color:var(--ink); font-weight:700; text-decoration:underline; text-underline-offset:7px; }
 .library-period { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--ink-2); }
 .library-period select { padding:7px 8px; font:inherit; color:var(--ink); border:1px solid var(--line-2); background:var(--bg); }
+.library-find { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 20px; margin:0 0 22px; }
+.library-find form { display:flex; align-items:center; width:min(100%,360px); border-bottom:1px solid var(--ink-2); }
+.library-find form:focus-within { border-color:var(--accent); }
+.library-find input { flex:1; width:0; min-width:0; height:42px; padding:6px 0; border:0; color:var(--ink); background:transparent; border-radius:0; font:inherit; }
+.library-find input:focus-visible { outline-offset:2px; }
+.library-find input::-webkit-search-cancel-button { display:none; }
+.library-find button { padding:9px; font:500 13px var(--f-body); color:var(--ink-2); }
+.library-find > span, .library-match-list small, .library-no-match p { color:var(--ink-2); font-size:14px; }
+.library-match-list { list-style:none; padding:0; margin:0; }
+.library-match-list li > :is(a,div) { display:grid; grid-template-columns:minmax(35px,max-content) 48px minmax(0,1fr) auto; gap:14px; align-items:center; min-height:68px; padding:8px 0; text-decoration:none; border-bottom:1px solid var(--line); }
+.library-match-list a:hover b { text-decoration:underline; }
+.library-result-rank { color:var(--ink-3); font:12px var(--f-mono); }
+.library-result-name b,.library-result-name small { display:block; overflow-wrap:anywhere; }
+.library-no-match { padding:24px 0; }
+.library-no-match h3 { overflow-wrap:anywhere; font-size:22px; }
+.library-no-match p { margin:8px 0 14px; }
+@media(max-width:580px) {
+  .library-find { display:grid; gap:10px; }
+  .library-find form { width:100%; }
+  .library-match-list li > :is(a,div) { gap:8px; grid-template-columns:minmax(26px,max-content) 40px minmax(0,1fr) auto; }
+  .library-match-list .sleeve { width:40px; height:40px; }
+}
 .library-albums { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:32px clamp(14px,2.2vw,32px); }
 .library-albums li > a { display:block; }
 .library-caption { display:flex; gap:10px; padding-top:12px; }

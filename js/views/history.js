@@ -3,30 +3,12 @@ import { lowerBound, topIn } from '../analysis.js';
 import { catalogueSource } from '../release-art.js';
 import { esc, fullDate, num, plural, sleeve, store } from '../ui.js';
 import { write, facts } from '../ai.js';
+import { artistChanges, pointChange } from '../share-changes.js';
 
-const months = Array.from({ length: 12 }, (_, i) =>
-  new Date(2020, i, 1).toLocaleDateString('en', { month: 'long' }));
+import { albumHref, periodOf, months } from '../history-links.js';
+export { albumHref };
 const pad = n => String(n).padStart(2, '0');
 const enc = encodeURIComponent;
-
-function periodOf(year, month) {
-  if (!/^\d{4}$/.test(String(year)) || Number(year) < 1000) return null;
-  const y = Number(year);
-  const hasMonth = month !== undefined;
-  if (hasMonth && (!/^\d{1,2}$/.test(String(month)) || Number(month) < 1 || Number(month) > 12)) return null;
-  const m = hasMonth ? Number(month) : null;
-  return {
-    y, m, label: m ? `${months[m - 1]} ${y}` : String(y),
-    path: m ? `${y}/${pad(m)}` : String(y),
-    from: new Date(y, m ? m - 1 : 0, 1).getTime(),
-    to: new Date(m ? y : y + 1, m || 0, 1).getTime(),
-  };
-}
-
-export function albumHref(pid, artist, album, year, month) {
-  const period = periodOf(year, month ?? undefined);
-  return hrefFor(pid, `album/${enc(artist)}/${enc(album)}${period ? '/' + period.path : ''}`);
-}
 
 function historyHref(pid, period) {
   return hrefFor(pid, period ? `history/${period.path}` : 'history');
@@ -131,6 +113,18 @@ function songRows(pid, tracks, showArtist = true) {
   return `<ol class="history-tracks">${tracks.map(row).join('')}</ol>`;
 }
 
+function periodArtists(A, period) {
+  return {
+    plays: listeningCount(A, period),
+    artistPlays: Object.fromEntries(topIn(A,'artists',period.from,period.to,Infinity).map(artist => [artist.name,artist.plays])),
+  };
+}
+
+function changeRows(pid, artists) {
+  const cell = (count, share) => `<td>${num(count)} <small>(${share.toFixed(1)}%)</small></td>`;
+  return artists.map(row => `<tr><th scope="row"><a href="${artistHref(pid,row.name)}">${esc(row.name)}</a></th>${cell(row.first,row.firstShare)}${cell(row.last,row.lastShare)}<td>${pointChange(row.change)}</td></tr>`).join('');
+}
+
 function comparison(ctx, current, other) {
   const { A, pid } = ctx;
   const choices = (current.m ? A.months.filter(m => m.n).map(m => periodOf(m.y, m.m + 1)) : A.years.map(y => periodOf(y.y)))
@@ -141,17 +135,12 @@ function comparison(ctx, current, other) {
   const suggested = selected || earlier || choices[0];
   let rows = '';
   if (selected) {
-    const left = topIn(A, 'artists', selected.from, selected.to, Infinity);
-    const right = topIn(A, 'artists', current.from, current.to, Infinity);
-    const byName = series => new Map(series.map(item => [item.name, item.plays]));
-    const l = byName(left), r = byName(right);
-    const names = [...new Set([...l.keys(), ...r.keys()])].sort((a,b) =>
-      ((r.get(b)||0) + (l.get(b)||0)) - ((r.get(a)||0) + (l.get(a)||0))).slice(0,6);
-    const lt = listeningCount(A, selected), rt = listeningCount(A,current);
-    const cell = (n, total) => `<td>${num(n)} <small>(${((n/total)*100).toFixed(1)}%)</small></td>`;
-    rows = `<div class="history-comparison"><table><caption>Recorded plays and share of each period</caption><thead><tr><th scope="col">Artist</th><th scope="col">${selected.label}</th><th scope="col">${current.label}</th></tr></thead>
-      <tbody>${names.map(name => `<tr><th scope="row"><a href="${artistHref(pid,name)}">${esc(name)}</a></th>${cell(l.get(name)||0,lt)}${cell(r.get(name)||0,rt)}</tr>`).join('')}</tbody>
-      <tfoot><tr><th scope="row">All plays</th><td>${num(lt)}</td><td>${num(rt)}</td></tr></tfoot></table></div>`;
+    const left = periodArtists(A,selected), right = periodArtists(A,current);
+    const changes = artistChanges(left,right);
+    rows = `<div class="history-comparison"><table><caption>Artists by change in share of listening. Each percentage is relative to all plays in its period.</caption><thead><tr><th scope="col">Artist</th><th scope="col">${selected.label}</th><th scope="col">${current.label}</th><th scope="col">Change <abbr title="percentage points">pp</abbr></th></tr></thead>
+      <tbody data-change-rows>${changeRows(pid,changes.slice(0,10))}</tbody>
+      <tfoot><tr><th scope="row">All plays</th><td>${num(left.plays)}</td><td>${num(right.plays)}</td><td>—</td></tr></tfoot></table>
+      ${changes.length > 10 ? '<button type="button" class="btn btn--line btn--sm" data-more-changes>Show more artists</button><span class="sr" role="status" data-changes-status></span>' : ''}</div>`;
   }
   return `<section class="history-compare">
     <header class="history-section-head"><h3 tabindex="-1">Compare ${current.m ? 'months' : 'years'}</h3></header>
@@ -198,11 +187,12 @@ export function renderHistory(ctx, args = ctx.args || []) {
   const dated = A.rows[lowerBound(A.rows,period.from)].t;
   const last = A.rows[lowerBound(A.rows,period.to)-1].t;
   return `<article class="history-page">${periodHero(ctx,period,artists,count)}
+    ${compare ? comparison(ctx,period,compare) : ''}
     ${period.m ? adjacentMonths(ctx,period) : monthShelf(ctx,period)}
     ${recordShelf(pid,period,albums,artists)}
     <div class="history-evidence"><section><header class="history-section-head"><h3>Top tracks</h3></header>${songRows(pid,tracks)}</section>
     <div>${periodNote(ctx,period,artists,tracks)}<p class="history-footnote">First play on file · ${fullDate(dated)}<br>Last play on file · ${fullDate(last)}</p></div></div>
-    ${comparison(ctx,period,compare)}</article>`;
+    ${compare ? '' : comparison(ctx,period,compare)}</article>`;
 }
 
 export function bindHistory(ctx) {
@@ -211,7 +201,7 @@ export function bindHistory(ctx) {
   const year = root.querySelector('[data-history-year]');
   year?.addEventListener('change', () => { location.hash = year.value; });
   const form = root.querySelector('[data-history-compare]');
-  if (root.querySelector('.history-comparison')) requestAnimationFrame(() => {
+  if (root.querySelector('.history-comparison') && history.state?.recordRoute !== location.hash) requestAnimationFrame(() => {
     if (!root.isConnected) return;
     const title = root.querySelector('.history-compare h3');
     title.focus({ preventScroll: true });
@@ -221,6 +211,22 @@ export function bindHistory(ctx) {
     event.preventDefault();
     location.hash = form.getAttribute('action') + '/vs/' + form.elements.period.value;
   });
+  const more = root.querySelector('[data-more-changes]');
+  if (more) {
+    const body = root.querySelector('[data-change-rows]');
+    let changes;
+    more.addEventListener('click', () => {
+      if (!changes) {
+        const { period, compare } = selectedRange(ctx.args || [],ctx.A);
+        changes = artistChanges(periodArtists(ctx.A,compare),periodArtists(ctx.A,period));
+      }
+      const shown = body.rows.length;
+      body.insertAdjacentHTML('beforeend',changeRows(ctx.pid,changes.slice(shown,shown+20)));
+      body.rows[shown]?.querySelector('a')?.focus({preventScroll:true});
+      more.hidden = body.rows.length >= changes.length;
+      root.querySelector('[data-changes-status]').textContent = `${body.rows.length} of ${changes.length} artists shown.`;
+    });
+  }
   const box = root.querySelector('[data-history-note]');
   if (!box || ctx.source === 'demo' || store.get('liner.ai') === 'off') return;
   const { period } = selectedRange(ctx.args || [],ctx.A);

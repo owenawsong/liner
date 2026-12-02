@@ -131,16 +131,24 @@ export function bindTimeline(root, A, onSelect) {
 }
 
 /* ---------- Listening clock ---------- */
-export function heatmap(A) {
+export function heatmap(A, selected) {
   const max = Math.max(1, ...A.heat.flat());
   let html = '';
   A.heat.forEach((row, d) => {
     html += `<span class="heat__d">${WEEKDAYS[d]}</span>`;
-    row.forEach((v, h) => { html += `<i class="heat__c" style="--v:${(0.04 + 0.96 * Math.pow(v / max, 1.8)).toFixed(3)}"${v ? '' : ' data-z'} title="${WEEKDAYS[d]}, ${hourLabel(h)}: ${num(v)} plays"></i>`; });
+    row.forEach((v, h) => {
+      const value = (0.04 + 0.96 * Math.pow(v / max, 1.8)).toFixed(3);
+      const label = `${WEEKDAYS[d]}, ${hourLabel(h)}, ${num(v)} ${v===1?'play':'plays'}`;
+      const attrs = `class="heat__c" style="--v:${value}"${v ? '' : ' data-z'} title="${label}"`;
+      if (selected) {
+        const active = d===selected.day && h===selected.hour;
+        html += `<button type="button" ${attrs} data-clock-cell="${d*24+h}" data-hour-label="${hourLabel(h)}"${d===selected.day?' data-selected-day':''} aria-label="${label}" aria-pressed="${active}" tabindex="${active?0:-1}"></button>`;
+      } else html += `<i ${attrs}></i>`;
+    });
   });
   html += '<span></span>';
   for (let h = 0; h < 24; h++) html += `<span class="heat__h">${h % 3 === 0 ? hourLabel(h).replace(' ', '') : ''}</span>`;
-  return `<div class="heat-wrap"><div class="heat" role="img" aria-label="Plays by day of week and hour">${html}</div></div>`;
+  return `<div class="heat-wrap"><div class="heat" role="${selected?'group':'img'}" aria-label="Plays by day of week and hour">${html}</div></div>`;
 }
 
 export function heatLegend() {

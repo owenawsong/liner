@@ -30,9 +30,11 @@ You can try the [public release on Cloudflare Pages](https://liner-c7u.pages.dev
 
 **Hosted Last.fm status, December 1, 2026.** Last.fm is declining the hosted application's read key pending a Pro subscription for its owner. You can explore the sample or import a Spotify history ZIP now. Existing locally saved histories remain readable.
 
-### Open a year
+### Take the sample for a spin
 
-Choose a year on the landing page to see its three most-played albums. Open a cover to see the tracks and play counts behind it, or open the year to browse month by month. The sample pairs real releases and their credited artwork with generated listening history. Your own library uses the dates and music in your files or saved account.
+On the front page, pick a year and click a month to find its most-played album and tracks. Each cover opens that album’s listening record for the dates you chose. Compare any two sample years to see which artists gained or lost the biggest share of listening, or pick an artist and see which album kept coming on next. The albums and artwork are real. The sample listening history is generated.
+
+Inside a library, search an artist, album or track by name, or pick an hour on the listening clock to see the songs behind it. Both views have links you can bookmark. Personal history stays in the browser where you imported it.
 
 ### Go deeper than a top ten
 
