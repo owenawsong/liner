@@ -124,3 +124,53 @@
 @media(max-width:760px){.disc-collection > summary{gap:12px}.disc-collection > summary > b{font-size:22px}.disc-collection > summary > span{font-size:11px;max-width:48%}}
 @media(prefers-reduced-motion:reduce){.disc-ratings > summary span,.disc-collection > summary i{transition:none}}
 @media(max-width:700px){.disc-stars button{min-width:40px;min-height:44px}.disc-start__actions button,.disc-ratings>summary{min-height:44px}}
+/* Each recommendation has room for its evidence and its actions. */
+#tab .disc-starts, #tab .disc-starts[data-count] { display:block; margin:0; }
+#tab .disc-head { border-bottom:1px solid var(--line-2); margin-bottom:clamp(20px,2vw,30px); }
+#tab .disc-head .btn { min-height:44px; padding-inline:15px; border-color:var(--line-2); border-radius:0; }
+.disc-start { display:grid; grid-template-columns:minmax(260px,.88fr) minmax(0,1.12fr); gap:clamp(28px,6vw,94px); padding:0; margin:0; align-items:center; max-width:1100px; }
+.disc-start + .disc-start { grid-template-columns:minmax(180px,.58fr) minmax(0,1.42fr); margin-top:clamp(28px,4vw,68px); padding-top:clamp(24px,3vw,42px); border-top:1px solid var(--line-2); }
+.disc-start__cover { max-width:450px; }
+.disc-start + .disc-start .disc-start__cover { max-width:280px; }
+.disc-start h3 { font-size:clamp(36px,5.4vw,76px); line-height:1.02; margin:9px 0; }
+.disc-start + .disc-start h3 { font-size:clamp(30px,3.3vw,48px); }
+.disc-lane-label { color:var(--ink-2); font:550 14px/1.4 var(--f-body); }
+.disc-start__artist { font-size:clamp(18px,2vw,28px); }
+.disc-start__why { margin:clamp(15px,2vw,26px) 0 18px; max-width:46ch; font-size:clamp(16px,1.4vw,20px); line-height:1.5; }
+.disc-start__track { align-items:center; gap:4px 12px; max-width:36rem; }
+.disc-start__track > span { width:auto; }
+.disc-start__actions, .disc-start__actions > div { gap:4px 20px; }
+.disc-start__actions { margin:14px 0 5px; }
+.disc-start__actions :is(a,button) { min-height:44px; }
+.disc-start__actions > a { background:var(--ink); color:var(--bg); padding:0 16px; text-decoration:none; }
+.disc-start__actions > a:hover { opacity:.86; }
+.disc-start__actions button { text-decoration:none; border-bottom:1px solid transparent; }
+.disc-start__actions button:hover { text-decoration:underline; }
+.disc-start__body > .disc-ratings { max-width:36rem; }
+.disc-start__body > .disc-ratings summary { width:fit-content; min-height:38px; font-size:13px; }
+.disc-availability { padding:16px 0; margin:clamp(20px,3vw,38px) 0; border-top:1px solid var(--line-2); }
+#tab .disc-collection > summary { padding-block:24px; }
+@media(max-width:900px) {
+  .disc-start { grid-template-columns:minmax(210px,.91fr) minmax(0,1.09fr); gap:26px; }
+  .disc-start + .disc-start { grid-template-columns:minmax(145px,.75fr) minmax(0,1.25fr); }
+  .disc-start__why { font-size:16px; }
+}
+@media(max-width:630px) {
+  #tab .disc-head { display:flex; align-items:center; gap:12px; padding-bottom:16px; margin-bottom:20px; }
+  #tab .disc-head h2 { max-width:8ch; line-height:1; }
+  #tab .disc-head .btn { padding:0 11px; font-size:13px; }
+  .disc-start, .disc-start + .disc-start { display:grid; grid-template-columns:minmax(0,.91fr) minmax(0,1.09fr); grid-template-areas:"cover identity" "copy copy" "track track" "buttons buttons" "opinions opinions"; align-items:center; gap:0 17px; padding-bottom:0; border-bottom:0; }
+  .disc-start__body { display:contents; }
+  .disc-start__cover { grid-area:cover; }
+  .disc-start__identity { grid-area:identity; min-width:0; }
+  .disc-start h3, .disc-start + .disc-start h3 { margin:5px 0; font-size:clamp(25px,7vw,38px); }
+  .disc-start__artist { font-size:17px; }
+  .disc-lane-label { font-size:12px; }
+  .disc-start__why { grid-area:copy; padding:0; margin:18px 0; line-height:1.5; }
+  .disc-start__track { grid-area:track; }
+  .disc-start__actions { grid-area:buttons; margin:12px 0 0; }
+  .disc-start__actions, .disc-start__actions > div { gap:0 16px; }
+  .disc-start__body > .disc-ratings { grid-area:opinions; }
+  .disc-start__body > .disc-ratings summary { min-height:44px; }
+  .disc-start + .disc-start { padding-top:24px; margin-top:22px; }
+}

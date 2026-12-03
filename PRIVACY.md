@@ -4,6 +4,8 @@ Updated October 10, 2026. This describes the code in this repository; a host mus
 
 ## Your listening record
 
+Exportify CSVs are parsed on your device. Sleeve stores song or album details and dates added in a local saved library. Opening that collection can request album artwork using music names or an image URL supplied by the file.
+
 Sleeve does not create a user account. Listening imports, merged records, exclusions, recommendations, ratings, profile-picture overrides and preferences are saved in this browser's local storage and IndexedDB. Spotify history ZIPs are read locally and are not uploaded. A Last.fm username retrieves public profile and listening data from Last.fm; visits and requests still reach the relevant providers and the site's host.
 
 Artist details, audience counts, catalogue suggestions, artwork and optional sound audits send the relevant music names or recording identifiers to their data sources. Sources currently include Last.fm, MusicBrainz, CritiqueBrainz, AcousticBrainz, iTunes, and Sleeve's Deezer artwork proxy. Album of the Year and Rate Your Music links open those sites; their ratings are not scraped or imported. Google Fonts is requested for the interface. Source providers receive ordinary network metadata associated with their requests.

@@ -82,10 +82,27 @@ export async function renderProfile({ pid, source, name, tab = 'overview', args 
     ${profileNavHTML(pid,current,!detailView)}
     ${p.saved ? '<div class="wrap" id="profile-freshness" role="status"></div>' : ''}
     <div class="wrap" id="sync-banner" aria-live="polite"></div>
-    <div class="wrap fade-in" id="tab"></div>`;
+    <div class="wrap fade-in" id="tab" data-view="${esc(tab)}"></div>`;
   ({ overview, discover: discoverTab, top, history: historyTab, album: albumTab, timeline: timelineTab, evolution: evolutionTab, patterns: patternsTab, insights: insightsTab, clock, data, artist: detail, song: detail, year: detail })[tab](ctx);
   bindSyncBanner(ctx);
   if (!p.saved) autoSync(ctx);
+  const toolsButton = $('#record-tools-button');
+  if (toolsButton) {
+    const utility = $('#record-tools');
+    const show = open => {
+      utility.toggleAttribute('data-open',open);
+      toolsButton.setAttribute('aria-expanded',String(open));
+    };
+    toolsButton.addEventListener('click',()=>show(!utility.hasAttribute('data-open')));
+    document.addEventListener('keydown', event => {
+      if (!toolsButton.offsetWidth) return;
+      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.target.closest?.('input,textarea,select,[contenteditable="true"]') && $('#search:not([hidden])')) show(true);
+      if (event.key === 'Escape' && utility.contains(event.target)) {
+        show(false);
+        toolsButton.focus();
+      }
+    },{signal:ctrl.signal});
+  }
   mountSearch($('#search'), A, ctx.L);
   paintHeader(ctx);
   if (p.saved) refreshSaved(ctx);
@@ -191,12 +208,12 @@ function header({ p, A, source, pid }) {
   if (total) bits.push(`<span>${num(total)} plays</span>`);
   const since = A?.from || u.since;
   if (since) bits.push(`<span>${new Date(since).getFullYear()}${A && new Date(A.to).getFullYear() !== new Date(since).getFullYear() ? `—${new Date(A.to).getFullYear()}` : ''}</span>`);
-  if (source === 'demo') bits.push('<span>Sample listening data</span>');
-  else bits.push(sourceBadge(p));
+  if (source !== 'demo') bits.push(sourceBadge(p));
   return `<header class="phead profile-identity" id="phead">
     ${source === 'demo' ? '' : avatar(u.display, store.get(`liner.avatar:${pid}`) || u.image, 40)}
     <div class="phead__body"><h1>${esc(u.display)}</h1><div class="phead__meta">${bits.join('')}</div></div>
-    <div class="phead__side"><a class="record-data-link" href="${hrefFor(pid, 'data')}">Data settings</a><span id="pill">${pill(p)}</span>${source === 'lastfm' || source === 'listenbrainz' ? `<a class="btn btn--line btn--sm" href="#/compare/${source}/${encodeURIComponent(p.user.name)}">Compare</a>` : ''}${A ? '<div id="search"></div>' : ''}</div>
+    <button id="record-tools-button" class="record-tools-button" aria-expanded="false" aria-controls="record-tools" type="button">Tools</button>
+    <div class="phead__side" id="record-tools"><a class="record-data-link" href="${hrefFor(pid, 'data')}">Data settings</a><span id="pill">${pill(p)}</span>${source === 'lastfm' || source === 'listenbrainz' ? `<a class="btn btn--line btn--sm" href="#/compare/${source}/${encodeURIComponent(p.user.name)}">Compare</a>` : ''}${A ? '<div id="search"></div>' : ''}</div>
   </header>`;
 }
 const pill = (p) => (p.recent?.[0]?.nowPlaying ? `<span class="chip chip--good"><span class="dot dot--live"></span>Listening now</span>` : '');
@@ -220,11 +237,11 @@ export function overviewHTML(ctx) {
     parts.push(`<section class="panel c-5">${countsHTML(p, A)}</section>`);
   }
   const topLabel = p.saved || source === 'demo' ? 'Last 7 recorded days' : source === 'file' ? 'All time' : source === 'spotify' ? 'Last 4 weeks' : 'Last 7 days';
+  if (A && !ctx.preview) parts.push(overviewOpening(ctx), listeningPaths(ctx));
   parts.push(`<section class="panel c-5"><div class="panel__head"><h2>Top 10 artists</h2><span class="label" id="top-label">${topLabel}</span></div><div id="top-artists">${ctx.topArtists ? rankList(ctx.topArtists.slice(0, 10), { link: ctx.L?.rank }) : loadingRows()}</div></section>`);
   if (liveSource) parts.push(`<section class="panel c-7"><div class="panel__head"><h2>Latest 10 songs</h2><span class="label" id="recent-period">${p.saved ? 'Saved plays' : source === 'listenbrainz' ? 'Updates every few minutes' : 'Live'}</span></div><div id="recent">${trackRows(p.recent, 10, ctx.L?.track)}</div></section>`);
   else parts.push(`<section class="panel c-7"><div class="panel__head"><h2>Latest 10 songs</h2><span class="label">Saved plays</span></div>${trackRows((A?.rows || []).slice(-10).reverse().map(r => ({...r,name:r.track})),10,ctx.L?.track)}</section>`);
   if (A && !ctx.preview) {
-    parts.push(overviewOpening(ctx));
     if (liveSource) parts.push(`<div class="overview-live c-12"><section class="panel" id="now">${nowHTML(p)}</section><section class="panel">${countsHTML(p,A)}</section></div>`);
   }
   if (A) {
@@ -272,10 +289,25 @@ export function rotationHTML(ctx) {
       <div class="rotation-credit"><p class="rotation-count">Most-played ${isAlbum?'album':'artist'} · ${num(leader.plays)} ${leader.plays===1?'play':'plays'}</p>
         <h3><a href="${url}">${esc(leader.name)}</a></h3>
         ${isAlbum ? `<a class="rotation-by" href="${L.artist(artist)}">${esc(artist)}</a>` : ''}
-        ${favorites.length ? `<ol class="rotation-cuts" aria-label="Most played tracks">${favorites.map(([name, plays]) => `<li><a href="${L.song(name,artist)}">${esc(name)}</a><small>${num(plays)}×</small></li>`).join('')}</ol>` : ''}
+        <a class="rotation-open" href="${url}">Explore ${isAlbum?'album':'artist'} <span aria-hidden="true">→</span></a>
       </div>
-      ${other.length ? `<aside class="rotation-others"><h3>Also on repeat</h3><ol>${other.map(album=>`<li><a href="${albumHref(pid,album.artist,album.name)}">${sleeve(album.name,album.artist,{kind:'album',size:72})}<span><b>${esc(album.name)}</b><small>${esc(album.artist)}</small></span><em>${num(album.plays)}×</em></a></li>`).join('')}</ol><a class="rotation-all" href="${hrefFor(pid,'top/albums')}">All albums →</a></aside>` : ''}
-    </div></section>`;
+      ${favorites.length ? `<div class="rotation-songs"><h4>Most-played tracks</h4><ol class="rotation-cuts">${favorites.map(([name, plays]) => `<li><a href="${L.song(name,artist)}">${esc(name)}</a><small>${num(plays)}×</small></li>`).join('')}</ol></div>` : ''}
+    </div>
+    ${other.length ? `<aside class="rotation-others"><header><h3>Also on repeat</h3><a class="rotation-all" href="${hrefFor(pid,'top/albums')}">All albums →</a></header><ol>${other.map(album=>`<li><a href="${albumHref(pid,album.artist,album.name)}">${sleeve(album.name,album.artist,{kind:'album',size:88})}<span><b>${esc(album.name)}</b><small>${esc(album.artist)}</small></span></a></li>`).join('')}</ol></aside>` : ''}
+    </section>`;
+}
+
+function listeningPaths({A,pid}) {
+  const peak = A.months.reduce((best,m) => m.n > best.n ? m : best, A.months[0]);
+  const links = [
+    ['history', 'By month', peak ? `${longMonth(peak.start)} was your busiest` : 'Browse your recorded dates'],
+    ['timeline', 'Listening eras', 'See which artists defined each stretch'],
+    ['evolution', 'Taste changes', 'Compare artists across two periods'],
+    ['patterns', 'Charts & sound', 'Explore genres, repeats and audio data'],
+    ['insights', 'Listening insights', 'Read the findings behind your numbers'],
+    ['clock', 'Listening clock', 'Find your busiest hours and weekdays'],
+  ];
+  return `<section class="record-paths c-12" aria-labelledby="record-paths-title"><h2 id="record-paths-title">Explore your history</h2><div>${links.map(([route,title,hint])=>`<a href="${hrefFor(pid,route)}"><b>${title}</b><span aria-hidden="true">↗</span><small>${esc(hint)}</small></a>`).join('')}</div></section>`;
 }
 
 export function shiftHTML(ctx) {
@@ -611,13 +643,20 @@ function top(ctx) {
     document.addEventListener('keydown', ctx.libraryShortcut, {signal:ctx.signal});
   }
   const typeLabel = kinds.find(([id]) => id === selectedKind)[1].toLowerCase();
+  const nonDefaultFilters = topState.period !== (archive ? 'all' : periods[0].id) || topState.metric === 'minutes';
   const prompt = selectedKind === 'albums' ? 'Album or artist' : selectedKind === 'tracks' ? 'Song or artist' : 'Artist name';
   const href = kind => libraryHref(ctx.pid, kind, topState);
   let shown = history.state?.libraryHash === location.hash ? Math.max(libraryStep, history.state.libraryShown || 0) : libraryStep;
   $('#tab').innerHTML = `${banner(ctx)}
-    <header class="record-title"><h2>Library</h2></header><div class="toolbar library-tools">
+    <header class="record-title library-heading"><h2>Library</h2></header><div class="toolbar library-tools">
       <nav class="library-kinds" aria-label="Library categories">${kinds.map(([k,l]) => `<a data-library-kind="${k}" href="${href(k)}"${k===topState.kind?' aria-current="page"':''}>${l}</a>`).join('')}</nav>
-      <div class="toolbar__right"><label class="library-period"><span>Period</span><select id="library-period">${periods.map(x=>`<option value="${esc(x.id)}"${x.id===topState.period?' selected':''}>${esc(x.label)}</option>`).join('')}</select></label>
+    </div><div class="library-toolbar">
+      ${searchable ? `<form class="library-search" role="search" aria-label="Search this library" id="library-search-form">
+        <label for="library-filter" class="sr">Search ${typeLabel} in this period</label>
+        <input id="library-filter" type="search" placeholder="Search ${typeLabel}" value="${esc(topState.query)}" autocomplete="off" aria-controls="top-body">
+        <button id="library-clear" type="button"${topState.query ? '' : ' hidden'}>Clear</button></form>` : ''}
+      <button class="library-filter-toggle" type="button" aria-expanded="${!!ctx.showLibraryFilters}" aria-controls="library-filter-controls">Filters${nonDefaultFilters?' <span class="library-filter-active" aria-label="active"></span>':''}</button>
+      <div id="library-filter-controls"${ctx.showLibraryFilters?' data-open':''}><label class="library-period"><span>Period</span><select id="library-period">${periods.map(x=>`<option value="${esc(x.id)}"${x.id===topState.period?' selected':''}>${esc(x.label)}</option>`).join('')}</select></label>
         ${archive && A.hasMs && topState.kind !== 'genres' ? `<div class="seg" role="group" aria-label="Rank by"><button type="button" data-metric="plays" aria-pressed="${topState.metric === 'plays'}">Plays</button><button type="button" data-metric="minutes" aria-pressed="${topState.metric === 'minutes'}">Minutes</button></div>` : ''}
         ${A && hasLive ? `<div class="seg" role="group" aria-label="Data source"><button type="button" data-mode="archive" aria-pressed="${archive}">Your archive</button><button type="button" data-mode="live" aria-pressed="${!archive}">Live from ${src.label}</button></div>` : ''}
       </div>
@@ -628,12 +667,13 @@ function top(ctx) {
       <label>To <input class="input" type="date" id="range-to" value="${isoDay(custom[1])}" min="${isoDay(A.from)}" max="${isoDay(A.to)}"></label>
       <button class="btn btn--ink btn--sm" type="submit">Show</button>
     </form>` : ''}
-    ${searchable ? `<div class="library-find"><form role="search" aria-label="Search this library" id="library-search-form">
-      <label for="library-filter" class="sr">Search ${typeLabel} in this period</label>
-      <input id="library-filter" type="search" placeholder="${prompt}" value="${esc(topState.query)}" autocomplete="off" aria-controls="top-body">
-      <button id="library-clear" type="button"${topState.query ? '' : ' hidden'}>Clear</button></form>
-      <span role="status" id="library-match-count"></span></div>` : ''}
+    ${searchable ? '<p class="library-total" role="status" id="library-match-count"></p>' : ''}
     <div id="top-body">${loadingRows()}</div>`;
+  $('.library-filter-toggle').addEventListener('click', event => {
+    ctx.showLibraryFilters = !ctx.showLibraryFilters;
+    $('#library-filter-controls').toggleAttribute('data-open',ctx.showLibraryFilters);
+    event.currentTarget.setAttribute('aria-expanded',String(ctx.showLibraryFilters));
+  });
   const storeLocation = () => {
     ctx.args = libraryArgs(selectedKind,topState);
     const url = href(selectedKind);
@@ -671,7 +711,7 @@ function top(ctx) {
     const itemLabel = typeLabel === 'artists' ? 'artist' : typeLabel === 'songs' ? 'song' : 'album';
     const scope = archive ? periodLabel : `${src.label} ranking · ${periodLabel}`;
     const allTime = archive && topState.period !== 'all' ? ` <a class="link" href="${libraryHref(ctx.pid,selectedKind,{...topState,period:'all'})}">Search all time</a>` : '';
-    $('#library-match-count').textContent = `${num(count)} ${count===1?itemLabel:typeLabel}${query ? ` of ${num(rankedItems.length)}` : ''} · ${scope}`;
+    $('#library-match-count').textContent = `${num(count)} ${count===1?itemLabel:typeLabel}${query ? ` of ${num(rankedItems.length)}` : ''} · ${scope}${topState.metric==='minutes'?' · ranked by minutes':''}`;
     if (query && !count && rankedItems.length) {
       el.innerHTML = `<div class="library-no-match"><h3>No matches for “${esc(query)}”</h3><p>Try a different ${prompt.toLowerCase()}.${allTime}</p></div>`;
     } else if (!rankedItems.length) {

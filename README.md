@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <strong>Free, open-source music stats for your Spotify export or Last.fm history.</strong><br>
-  Rank your artists and albums, find your first play of a favorite song, and compare your listening year by year.
+  <strong>Music stats. Free and open source.</strong><br>
+  Revisit the albums you had on repeat, compare two listening years, or open the playlists and songs you saved.
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
 
 ## A listening history worth opening
 
-**Sleeve turns your Last.fm history or Spotify export into a personal music record.** Follow your taste month by month, find the discoveries that stayed, revisit old favorites, and choose your next record through connections to music you actually play.
+**Sleeve gives you two ways to revisit your music.** A listening history shows what you played, when you played it, and which artists gained ground. A saved-library CSV shows what you collected and when you added it. Both open on your device.
 
 You can try the [public release on Cloudflare Pages](https://liner-c7u.pages.dev/) without installing anything or creating a Sleeve account. To run the version in this checkout, follow the [local preview instructions](#run-it-yourself).
 
@@ -50,9 +50,9 @@ Inside a library, search an artist, album or track by name, or pick an hour on t
 
 ## Bring your listening
 
-1. **Get started.** Enter an existing Last.fm username or choose your Spotify history file.
-2. **Explore while your history imports.** Last.fm opens with recent plays, then fills in older listening in the background. You can follow import progress in your record.
-3. **Pick up where you left off.** Open a saved record from the landing page. Previously imported listening stays available while Sleeve checks for updates.
+1. **For saved music**, export Liked Songs, a playlist or saved albums with [Exportify](https://exportify.app/). Choose **Get started → Spotify saved music** and open the CSV. Explore additions by year, search tracks and filter by artist.
+2. **For plays**, choose **Spotify listening history** and open the ZIP or JSON files from Spotify. Sleeve builds listening charts, monthly histories and comparisons from those plays.
+3. **To return**, open your saved music or listening history from the home page in the same browser.
 
 A new Last.fm account starts tracking future plays; it cannot retrieve earlier Spotify listening. A Spotify export is optional, and Sleeve reads its ZIP **inside your browser**. Direct Spotify is an advanced connection requiring your own developer app—it is not the main setup path. [Data source details](docs/DATA_ACCESS_DECISION.md).
 

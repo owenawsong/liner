@@ -119,8 +119,8 @@ export function discoverView(ctx, banner) {
       const sampleLabel=x.lane==='paired' ? 'Next track' : x.recorded ? 'Most played' : 'Start with';
       return `<article class="disc-start disc-start--${x.lane}">
         <a class="disc-start__cover" href="${target}"${albumURL ? '' : ' target="_blank" rel="noopener"'} tabindex="-1" aria-hidden="true">${photo}</a>
-        <div class="disc-start__body"><span class="disc-lane-label">${label}</span>
-          <h3><a href="${target}"${albumURL ? '' : ' target="_blank" rel="noopener"'}>${esc(title)}</a></h3><p class="disc-start__artist">${esc(x.artist)}</p>
+        <div class="disc-start__body"><div class="disc-start__identity"><span class="disc-lane-label">${label}</span>
+          <h3><a href="${target}"${albumURL ? '' : ' target="_blank" rel="noopener"'}>${esc(title)}</a></h3>${title!==x.artist?`<p class="disc-start__artist">${esc(x.artist)}</p>`:''}</div>
           <p class="disc-start__why">${esc(x.reason)}</p>
           ${track ? `<div class="disc-start__track"><span>${sampleLabel}</span><a data-start-listen="${x.lane}" href="${spotifySearch(track.name,x.artist)}" target="_blank" rel="noopener">${esc(track.name)} ↗</a>${x.recorded ? `<small>${num(track.plays)} ${track.plays===1?'play':'plays'}</small>` : ''}</div>` : ''}
           <div class="disc-start__actions"><a data-start-listen="${x.lane}" href="${listenURL}" target="_blank" rel="noopener">${releaseURL ? 'Listen on Deezer' : 'Find on Spotify'} ↗</a><div data-key="${esc(tasteKey(item.kind,item.name,item.artist))}"><button type="button" data-judge="saved" data-start-outcome="${x.lane}" aria-pressed="${feedback(item).status==='saved'}">${feedback(item).status==='saved'?'✓ Saved':'Save'}</button>${x.recorded?'':`<button type="button" data-judge="known" data-start-outcome="${x.lane}">Already heard</button>`}<button type="button" data-judge="hidden" data-start-outcome="${x.lane}">Pass</button></div></div>

@@ -9,6 +9,17 @@ const LB_SERVICES = 'https://listenbrainz.org/settings/music-services/details/';
 const SPOTIFY_PRIVACY = 'https://www.spotify.com/account/privacy/';
 const ext = (href, text, cls = '') => `<a href="${href}" target="_blank" rel="noopener"${cls ? ` class="${cls}"` : ''}>${text}</a>`;
 
+export function lastfmPauseNotice(state) {
+  const reason = state === 'pro-required'
+    ? 'Last.fm requires an active Pro subscription on the account that owns this site’s API key.'
+    : 'This installation needs a working Last.fm API key.';
+  return `<div class="source-notice"><h2>Last.fm imports are paused</h2><p>${reason}</p>
+    <p>You can explore music you’ve already saved on Spotify with an Exportify CSV.</p>
+    <a class="btn btn--ink" href="#/start/library">Import saved music ${icon.arrow}</a>
+    <a href="#/start/file">Import Spotify listening history</a><a href="#/demo/history">Open the sample</a>
+    <details><summary>Use your own Last.fm key</summary><p>Add a working key in <a href="#/settings">Settings</a>, then return here.</p></details></div>`;
+}
+
 /* =========================================================
    Username lookup, used on the home page and in setup
    ========================================================= */
@@ -61,7 +72,7 @@ export function mountLookup(root, { source = 'lastfm', id, cta = 'Continue', ini
       if (e.name === 'AbortError' || my !== seq) return;
       if (source === 'lastfm' && e.code === 33) {
         out.innerHTML = `<p class="lookup__msg lookup__msg--bad">${esc(e.message)}</p>
-          <p class="lookup__hint"><a href="#/start/file">Import a Spotify history file</a> · <a href="#/demo/history">Explore the sample archive</a></p>
+          <p class="lookup__hint"><a href="#/start/library">Import your saved Spotify music</a> · <a href="#/start/file">Import a Spotify history file</a> · <a href="#/demo/history">Explore the sample archive</a></p>
           <p class="lookup__hint">Have a working Last.fm API key? <a href="#/settings">Add it in Settings</a>.</p>`;
       } else if (e.code === 'notfound') {
         out.innerHTML = `<p class="lookup__msg lookup__msg--bad">There's no ${src.label} user called <b>${esc(name)}</b>. Check the spelling, or <a href="#/connect/${source}">set up an account</a>.</p>`;
@@ -113,10 +124,18 @@ function whoCard({ user, latest, hidden, simulated }, source) {
 /* =========================================================
    Setup flows
    ========================================================= */
-export function renderConnect(source, step) {
+export async function renderConnect(source, step) {
   if (source === 'file') return fileFlow();
   if (source === 'spotify') return spotifyFlow();
   if (source === 'listenbrainz') return lbFlow(step || 1);
+  shell({back:'#/start', label:'Last.fm', body:'<div data-access><h1>Connect Last.fm</h1><p role="status">Checking access…</p><a href="#/start/library">Import saved Spotify music</a></div>'});
+  const availability = $('[data-access]',view());
+  const state = await SOURCES.lastfm.checkConnection();
+  if (!availability.isConnected) return;
+  if (['unconfigured','pro-required'].includes(state)) {
+    availability.innerHTML = '<h1>Connect Last.fm</h1>'+lastfmPauseNotice(state);
+    return;
+  }
   return lfmFlow(step || 1);
 }
 

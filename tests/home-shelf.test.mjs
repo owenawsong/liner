@@ -6,7 +6,7 @@ import { cataloguePicture, releaseArt } from '../js/release-art.js';
 
 globalThis.window = {};
 globalThis.location = { protocol: 'http:', hostname: 'localhost' };
-const { sampleShelf, monthChartHTML, sequenceHTML } = await import('../js/views/home.js');
+const { sampleShelf, monthChartHTML, sequenceHTML, recordOfTheYear } = await import('../js/views/home.js');
 const { albumHref } = await import('../js/views/history.js');
 
 test('each sample shelf shows the actual three most played albums and opens its own year', () => {
@@ -28,6 +28,17 @@ test('each sample shelf shows the actual three most played albums and opens its 
       assert.ok(url && html.includes(`src="${url}"`));
     }
     assert.equal((html.match(/fetchpriority="high"/g) || []).length, 1);
+  }
+});
+
+test('the featured cover opens the leading album in its year and owns the landing image priority', () => {
+  for (const sample of coverYears) {
+    const lead = sample.albums[0];
+    const figure = recordOfTheYear(sample);
+    assert.ok(figure.includes(albumHref('demo',lead.artist,lead.title,sample.year)));
+    assert.ok(figure.includes(`src="${releaseArt(lead.title,lead.artist)}"`));
+    assert.equal((figure.match(/fetchpriority="high"/g) || []).length,1);
+    assert.doesNotMatch(sampleShelf(sample,'artists',false),/fetchpriority="high"/);
   }
 });
 

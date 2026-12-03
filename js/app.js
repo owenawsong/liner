@@ -4,12 +4,31 @@ import { renderHome } from './views/home.js';
 import { themeButtons, setTheme } from './theme.js';
 import * as lastfm from './sources/lastfm.js';
 import * as spotify from './sources/spotify.js';
-import { hydrate, retryArtwork } from './meta.js';
+import { observeArtwork, retryArtwork } from './meta.js';
 
 /* ---------- Router ---------- */
 let lastPid = null;
 let routeSeq = 0;
 const homeTitle = document.title;
+const styleLoads = new WeakMap();
+function loadPageStyles(page) {
+  const styles = [...document.querySelectorAll('link[data-pages]')].filter(link => link.dataset.pages.split(' ').includes(page));
+  return Promise.all(styles.map(link => {
+    if (!styleLoads.has(link)) {
+      const loaded = new Promise(resolve => {
+        link.onload = () => resolve();
+        link.onerror = () => {
+          styleLoads.delete(link);
+          link.removeAttribute('href');
+          resolve();
+        };
+        link.href = link.dataset.css;
+      });
+      styleLoads.set(link, loaded);
+    }
+    return styleLoads.get(link);
+  }));
+}
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 // Attach the scroll position to the actual browser entry, so repeated visits
 // to the same album can return to different months.
@@ -33,6 +52,7 @@ async function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
   const [a, b, c, d] = parts;
   document.body.dataset.page = ['u', 'demo', 'file', 'spotify'].includes(a) ? 'profile' : (a || 'home');
+  const styles = loadPageStyles(a === 'library' || (a === 'start' && b === 'library') ? 'saved' : document.body.dataset.page);
   $('#mobile-menu').hidden = true;
   $('#menu-btn').setAttribute('aria-expanded', 'false');
   $('#menu-btn').setAttribute('aria-label', 'Open menu');
@@ -44,7 +64,7 @@ async function route() {
       if (seq === routeSeq) view().innerHTML = '<div class="wrap"><p class="route-loading" role="status">Opening page…</p></div>';
     }, 220);
     try {
-      const page = await module;
+      const [page] = await Promise.all([module,styles]);
       if (seq === routeSeq) return page[method](...args);
     } finally {
       clearTimeout(waiting);
@@ -55,6 +75,7 @@ async function route() {
     else if (a === 'demo' || a === 'file' || a === 'spotify') { pid = a; await openView(import('./views/profile.js'),'renderProfile',{ pid: a, source: a, tab: b, args: parts.slice(2) }); }
     else if (a === 'u' && SOURCES[b] && c) { pid = pidFor(b, c); await openView(import('./views/profile.js'),'renderProfile',{ pid, source: b, name: c, tab: d, args: parts.slice(4) }); }
     else if (a === 'start') await openView(import('./views/start.js'),'renderStart',b || '');
+    else if (a === 'library') await openView(import('./views/saved-library.js'),'renderSavedLibrary',parts.slice(1));
     else if (a === 'settings' || a === 'privacy') await openView(import('./views/settings.js'),a === 'settings' ? 'renderSettings' : 'renderPrivacy');
     else if (a === 'compare') await openView(import('./views/compare.js'),'renderCompare',b, c || '', d || '');
     else if (a === 'connect') await openView(import('./views/connect.js'),'renderConnect',b || 'lastfm', Number(c) || 1);
@@ -107,6 +128,9 @@ function updateNavUser() {
   const sample = /^#\/demo(?:\/|$)/.test(location.hash);
   if (p && (!onProfile || sample)) {
     el.innerHTML = `<a class="nav__user" href="${hrefFor(p.pid)}">${avatar(p.display,p.image,26)}<span>${esc(p.display)}</span></a>`;
+  } else if (store.get('liner.savedLibrary') === '1' && (!onProfile || sample)) {
+    el.innerHTML = document.body.dataset.page === 'library' ? '<a class="nav__user" href="#/settings">Settings</a>'
+      : '<a class="nav__user" href="#/library">My saved music</a>';
   } else if (sample) {
     el.innerHTML = '<a class="btn btn--ink btn--sm" href="#/start">Open my history</a>';
   } else if (onProfile) {
@@ -163,7 +187,7 @@ function updateStatus() {
   $('#source-status').textContent = lastfm.isLive() ? '' : 'Last.fm is not configured · Demo and file imports are available';
 }
 
-/* ---------- Drop a Spotify export anywhere ---------- */
+/* ---------- Open local music exports from any page ---------- */
 function initDrop() {
   const veil = $('#dropveil');
   let depth = 0;
@@ -173,6 +197,7 @@ function initDrop() {
   addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
   addEventListener('drop', async (e) => {
     depth = 0; veil.hidden = true;
+    if (e.defaultPrevented) return;
     if (!e.dataTransfer?.files.length) return;
     e.preventDefault();
     const files = Array.from(e.dataTransfer.files);
@@ -184,8 +209,8 @@ function initDrop() {
         return;
       }
       await handleFiles(files, null);
-    } catch {
-      toast('The import could not open. Try again from Get started.', 'bad');
+    } catch (error) {
+      toast(error?.message || 'The import could not open. Try again from Get started.', 'bad');
     }
   });
 }
@@ -195,8 +220,7 @@ async function boot() {
   document.addEventListener('error', event => {
     const image = event.target;
     if (image?.tagName === 'IMG' && image.closest('.sleeve, .avatar')) {
-      retryArtwork(image);
-      image.remove();
+      if (!retryArtwork(image)) image.remove();
     }
   }, true);
   $('.skip').addEventListener('click', (event) => {
@@ -213,8 +237,7 @@ async function boot() {
   if (cb?.ok) toast('Spotify is connected.');
   addEventListener('hashchange', route);
   // Fill in real cover art whenever new sleeves appear.
-  let pending = 0;
-  new MutationObserver(() => { cancelAnimationFrame(pending); pending = requestAnimationFrame(() => hydrate(view())); }).observe(view(), { childList: true, subtree: true });
+  observeArtwork(view());
   route();
 }
 boot();

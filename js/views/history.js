@@ -62,10 +62,22 @@ function adjacentMonths(ctx, current) {
   return `<nav class="history-neighbors" aria-label="Adjacent months with saved plays">${link(recorded[at - 1],'prev')}${link(recorded[at + 1],'next')}</nav>`;
 }
 
+function monthNav(ctx, current) {
+  const years = new Map();
+  for (const month of ctx.A.months) {
+    if (!month.n) continue;
+    if (!years.has(month.y)) years.set(month.y,[]);
+    years.get(month.y).push(periodOf(month.y, month.m + 1));
+  }
+  return `<label class="history-year-choice"><span>Jump to</span><select data-history-month aria-label="Choose a recorded month">
+    ${[...years].reverse().map(([year,periods])=>`<optgroup label="${year}">${periods.map(period=>`<option value="${historyHref(ctx.pid,period)}"${period.path===current.path?' selected':''}>${period.label}</option>`).join('')}</optgroup>`).join('')}
+  </select></label>`;
+}
+
 function periodHero(ctx, period, artists, plays) {
   const returnLink = period.m
     ? `<a class="history-back" href="${historyHref(ctx.pid, periodOf(period.y))}">← All months</a>` : '';
-  return `<header class="history-period"><div class="history-period-tools">${returnLink}${yearNav(ctx,period)}</div><div class="history-period-title"><h2>${esc(period.label)}</h2>
+  return `<header class="history-period"><div class="history-period-tools">${returnLink}${period.m ? monthNav(ctx,period) : yearNav(ctx,period)}</div><div class="history-period-title"><h2>${esc(period.label)}</h2>
     <p>${plural(plays, 'recorded play')} · ${plural(artists.length, 'artist')}</p></div></header>`;
 }
 
@@ -73,7 +85,9 @@ function monthShelf(ctx, period) {
   const { A, pid } = ctx;
   const recorded = new Map(A.months.filter(m => m.y === period.y).map(m => [m.m, m.n]));
   const peak = Math.max(1, ...recorded.values());
+  const leaders = [...recorded].filter(([,plays])=>plays===peak);
   return `<nav class="history-calendar" aria-label="Months in ${period.y}">
+    <header><h3>Plays by month</h3><span>${leaders.length===1 ? `Busiest · ${months[leaders[0][0]]} · ${plural(peak,'play')}` : `Busiest months · ${plural(peak,'play')} each`}</span></header>
     <ol>${months.map((month, idx) => {
       const plays = recorded.get(idx) || 0;
       const range = periodOf(period.y, idx + 1);
@@ -82,7 +96,7 @@ function monthShelf(ctx, period) {
         const label = outside ? 'Outside saved dates' : 'No saved plays';
         return `<li><span class="history-calendar-empty" aria-label="${month}, ${label}" title="${label}"><b>${month.slice(0,3)}</b><small>—</small></span></li>`;
       }
-      return `<li><a href="${historyHref(pid,range)}" aria-label="Open ${range.label}, ${plural(plays,'recorded play')}">
+      return `<li><a href="${historyHref(pid,range)}"${plays===peak?' class="history-calendar-peak"':''} aria-label="Open ${range.label}, ${plural(plays,'recorded play')}">
         <b>${month.slice(0,3)}</b><small>${num(plays)}</small><i aria-hidden="true" style="--fill:${Math.round(plays / peak * 100)}%"></i></a></li>`;
     }).join('')}</ol></nav>`;
 }
@@ -198,8 +212,8 @@ export function renderHistory(ctx, args = ctx.args || []) {
 export function bindHistory(ctx) {
   const root = document.querySelector('#tab .history-page');
   if (!root) return;
-  const year = root.querySelector('[data-history-year]');
-  year?.addEventListener('change', () => { location.hash = year.value; });
+  const picker = root.querySelector('[data-history-year], [data-history-month]');
+  picker?.addEventListener('change', () => { location.hash = picker.value; });
   const form = root.querySelector('[data-history-compare]');
   if (root.querySelector('.history-comparison') && history.state?.recordRoute !== location.hash) requestAnimationFrame(() => {
     if (!root.isConnected) return;

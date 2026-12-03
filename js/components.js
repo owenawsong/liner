@@ -200,7 +200,7 @@ export function bindDrops(root, onFiles) {
     el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('is-drag'); });
     el.addEventListener('dragleave', () => el.classList.remove('is-drag'));
     el.addEventListener('drop', (e) => {
-      e.preventDefault(); e.stopPropagation();
+      e.preventDefault();
       el.classList.remove('is-drag');
       document.getElementById('dropveil').hidden = true;
       if (e.dataTransfer.files.length) onFiles(e.dataTransfer.files, el);

@@ -143,8 +143,6 @@ code { font-size: .88em; background: var(--bg-2); padding: .12em .4em; border-ra
 .logo { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; color: var(--ink); flex: none; }
 .logo svg { width: 26px; height: 26px; }
 .logo span { font: 600 22px/1 var(--f-display); letter-spacing: -.05em; }
-.logo:hover svg .arm { transform: rotate(-14deg); }
-.logo svg .arm { transform-origin: 24px 4px; transition: transform .4s var(--ease); }
 .nav__links { display: flex; gap: 4px; margin-right: auto; }
 .nav__links a { font-size: 14.5px; color: var(--ink-2); text-decoration: none; padding: 7px 11px; border-radius: 8px; }
 .nav__links a:hover { color: var(--ink); background: var(--bg-2); }

@@ -69,6 +69,33 @@ export const artIdentity = value => String(value || '').normalize('NFKD').toLowe
   .replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 const releaseKey = (name, artist) => JSON.stringify([artIdentity(artist), artIdentity(name)]);
+export const artKey = (kind, name, artist = '') => `art3:${kind}:${releaseKey(name, kind === 'artist' ? '' : artist)}`;
+// Keep browser lookups available to the synchronous HTML renderer. Returning
+// to a profile can now render its cached images in the first HTML, too.
+export const artworkCache = new Map();
+export function cachedArt(kind, name, artist) {
+  const known = cataloguePicture(kind, name, artist);
+  if (usableImage(known)) return known;
+  const entry = artworkCache.get(artKey(kind, name, artist));
+  if (!entry || entry.until <= Date.now()) return undefined;
+  return !entry.url || usableImage(entry.url) ? entry.url : undefined;
+}
+
+// A recent-play row can already carry the exact cover from its source. Reuse
+// that reference when the same release appears in the library or timeline.
+const sourceHosts = new Set(['i.scdn.co','lastfm.freetls.fastly.net','coverartarchive.org']);
+export function rememberSourcePicture(kind, name, artist, url) {
+  if (!usableImage(url) || !artIdentity(name) || (kind !== 'artist' && !artIdentity(artist))) return;
+  const key = artKey(kind, name, artist);
+  const previous = artworkCache.get(key);
+  if (previous?.url === url && previous.until > Date.now()) return;
+  try {
+    const image = new URL(url);
+    if (image.protocol !== 'https:' || image.port || image.username || image.password || image.search ||
+        !(sourceHosts.has(image.hostname) || image.hostname.endsWith('.last.fm') || image.hostname.endsWith('.lst.fm'))) return;
+    artworkCache.set(key, {url:image.href, until:Date.now()+7*864e5});
+  } catch { /* Unknown or local addresses stay with their original row. */ }
+}
 const byRelease = new Map(releases.map(([artist, name, id, image]) => [releaseKey(name, artist), {id, image}]));
 const byArtist = new Map(artists.map(([name, id, image]) => [artIdentity(name), {id, image}]));
 const cdn = (type, hash) => hash ? `https://cdn-images.dzcdn.net/images/${type}/${hash}/500x500-000000-80-0-0.jpg` : '';
@@ -94,4 +121,13 @@ export function noteImageFailure(url) {
 }
 export function usableImage(url) {
   return !!url && !(failedUntil.get(url) > Date.now());
+}
+
+// Only resize known Deezer CDN renditions. Imported URLs, including signed
+// provider links, must be requested exactly as supplied.
+export function thumbnailSources(url, size) {
+  if (!(size > 0 && size <= 96) || !/^https:\/\/[\w.-]+\.dzcdn\.net\/images\/(?:cover|artist)\/[a-f\d]{32}\/500x500-000000-80-0-0\.jpg$/i.test(url)) return '';
+  return [120, 250, 500].map(pixels =>
+    `${url.replace('/500x500-', `/${pixels}x${pixels}-`)} ${pixels}w`
+  ).join(', ');
 }

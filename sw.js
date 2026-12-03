@@ -1,7 +1,8 @@
 // Sleeve service worker: keeps the app shell available offline.
 // Live data (Last.fm, ListenBrainz, Spotify, artwork) always goes to the network.
-const CACHE = 'sleeve-v12';
+const CACHE = 'sleeve-v13';
 const SHELL = [
+  './saved-library.css', './js/saved-library.js', './js/views/saved-library.js',
   './history.css', './explore.css', './js/views/history.js', './js/archive-merge.js', './js/cover-years.js', './js/underplayed.js', './js/release-art.js',
   './js/home-compare.js', './js/share-changes.js', './js/history-links.js', './js/listening-clock.js',
   './js/setup-presentation.js', './js/writing-claims.js',

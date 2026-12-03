@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CATALOG } from '../js/sources/demo.js';
-import { cataloguePicture, catalogueSource, noteImageFailure, releaseArt } from '../js/release-art.js';
+import { cataloguePicture, catalogueSource, noteImageFailure, releaseArt, thumbnailSources, usableImage } from '../js/release-art.js';
 import { sleeve, trackSleeve } from '../js/ui.js';
 
 globalThis.window = {};
 globalThis.location = {protocol: 'https:', hostname: 'example.org'};
-const { art, artKey, storeArtwork } = await import('../js/meta.js');
+const { art, artKey, retryArtwork, storeArtwork } = await import('../js/meta.js');
 
 test('each demo release and artist has distinct catalogue art available at first paint', async () => {
   const covers = new Set(), photos = new Set(), albums = new Set();
@@ -62,5 +62,79 @@ test('two identical artist lookups share one request and reuse its cached result
   const name = 'Previously unheard test artist';
   assert.deepEqual(await Promise.all([art('artist',name), art('artist',name)]), [portrait,portrait]);
   assert.equal(await art('artist',name), portrait);
+  assert.match(sleeve(name,name,{kind:'artist'}), /<img/);
+  assert.equal(await art('artist',name,name), portrait);
   assert.deepEqual(requests, [[['artist',name,'']]]);
+});
+
+test('small covers request a suitable rendition and keep the catalogue original as fallback', () => {
+  const source = releaseArt('Ctrl','SZA');
+  const sources = thumbnailSources(source,48);
+  assert.match(sources, /120x120-.* 120w,/);
+  assert.match(sources, /250x250-.* 250w,/);
+  assert.ok(sources.endsWith(source + ' 500w'));
+  assert.equal(thumbnailSources(source,420),'');
+  assert.equal(thumbnailSources('https://example.org/signed-cover.jpg',48),'');
+  const html = sleeve('Ctrl','SZA',{size:48});
+  assert.ok(html.includes('sizes="48px"') && html.includes('srcset=') && html.includes(`src="${source}"`));
+  const attrs = new Set(['srcset','sizes']);
+  const holder = {dataset:{}};
+  const img = {src:source,currentSrc:source.replace('500x500','120x120'),
+    closest:()=>holder,hasAttribute:key=>attrs.has(key),removeAttribute:key=>attrs.delete(key)};
+  assert.equal(retryArtwork(img),true);
+  assert.equal(attrs.size,0);
+  assert.equal(usableImage(source),true);
+});
+
+test('an identified provider cover from one track is shared only with the same release', async () => {
+  const song = {name:'Imported Song', artist:'Album Artist',album:'Imported record',image:'https://i.scdn.co/image/test-cover'};
+  assert.ok(trackSleeve(song).includes(song.image));
+  assert.ok(sleeve(song.album,song.artist).includes(song.image));
+  assert.equal(await art('album',song.album,song.artist),song.image);
+  assert.ok(!sleeve(song.album,'Different artist').includes(song.image));
+  const unknown = 'https://unrelated.example/cover.jpg';
+  sleeve('Another record',song.artist,{img:unknown});
+  assert.ok(!sleeve('Another record',song.artist).includes(unknown));
+});
+
+test('an onscreen request overtakes waiting background lookups and can paint before the next wave', async t => {
+  const batches = [];
+  let completeFirst;
+  const firstBatch = new Promise(resolve => { completeFirst = resolve; });
+  let firstRequested;
+  const sawRequest = new Promise(resolve => { firstRequested = resolve; });
+  const photo = 'https://cdn-images.dzcdn.net/images/artist/queue-test.jpg';
+  t.mock.method(globalThis,'fetch', async url => {
+    const items = JSON.parse(new URL(url,'https://example.org').searchParams.get('q'));
+    batches.push(items.map(item=>item[1]));
+    if (batches.length === 1) { firstRequested(); await firstBatch; }
+    return Response.json({results:items.map(()=>photo)});
+  });
+  const names = Array.from({length:10},(_,i)=>`Queue artist ${i}`);
+  const background = names.map(name=>art('artist',name));
+  await sawRequest;
+  assert.deepEqual(batches,[names.slice(0,4)]);
+  const urgent = art('artist',names[9],names[9],true);
+  // An imported outlier must never invalidate a whole batch.
+  assert.equal(await art('artist','x'.repeat(201)),'');
+  completeFirst();
+  assert.equal(await urgent,photo);
+  assert.equal(batches.length,2);
+  assert.equal(batches[1][0],names[9]);
+  await Promise.all(background);
+  assert.deepEqual(batches.map(batch=>batch.length),[4,4,2]);
+});
+
+test('an interrupted primary lookup stays eligible for a fresh lookup when Apple has no match', async t => {
+  const cover = releaseArt('Ctrl','SZA');
+  let requests = 0;
+  t.mock.method(globalThis,'fetch',async url => {
+    if (String(url).startsWith('https://itunes.apple.com/')) return Response.json({results:[]});
+    requests++;
+    return Response.json({results:[requests === 1 ? null : cover]});
+  });
+  const lookup = () => art('album','A present-day obscure record','New artist');
+  assert.equal(await lookup(),null);
+  assert.equal(await lookup(),cover);
+  assert.equal(requests,2);
 });

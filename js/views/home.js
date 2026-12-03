@@ -1,4 +1,4 @@
-import { $, esc, icon, num, sleeve } from '../ui.js';
+import { $, esc, icon, num, sleeve, store } from '../ui.js';
 import { view, hrefFor, profiles, SOURCES, onLeave } from '../core.js';
 import { coverYears, sampleSequences } from '../cover-years.js';
 import { homeComparisonHTML, bindHomeComparison } from '../home-compare.js';
@@ -6,7 +6,7 @@ import { albumHref } from '../history-links.js';
 
 let selectedYear = coverYears[0].year;
 const chartTypes = {albums:'Albums', artists:'Artists', tracks:'Tracks'};
-let selectedChart = 'albums';
+let selectedChart = 'artists';
 let selectedMonth = null;
 let selectedSequence = 0;
 const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -57,7 +57,7 @@ export function sequenceHTML(pick) {
       <a class="front-text-link" href="${albumURL}">See the album in ${pick.year} ${icon.arrow}</a></div>`;
 }
 
-export function sampleShelf(record, type = 'albums') {
+export function sampleShelf(record, type = 'albums', eager = true) {
   return record[type].map((item, index) => {
     const artistChart = type === 'artists';
     const title = artistChart ? item.name : item.title;
@@ -67,7 +67,7 @@ export function sampleShelf(record, type = 'albums') {
       : track ? songHref(artist,title) : albumHref('demo',artist,title,record.year);
     const image = sleeve(track ? item.album || title : title, artist, {
       kind: artistChart ? 'artist' : track && !item.album ? 'track' : 'album',
-      size: 420, eager: true, priority: index === 0,
+      size: 360, eager, priority: eager && index === 0,
     });
     return `<li><a class="shelf-record" href="${href}">
       <span class="shelf-record__image">${image}</span>
@@ -77,10 +77,22 @@ export function sampleShelf(record, type = 'albums') {
   }).join('');
 }
 
+export function recordOfTheYear(record) {
+  const album = record.albums[0];
+  const url = albumHref('demo', album.artist, album.title, record.year);
+  return `<a class="edition-art" data-year="${record.year}" href="${url}" aria-label="Explore ${esc(album.title)} by ${esc(album.artist)} in ${record.year}">
+      <span class="edition-spine" aria-hidden="true">Sample library <b>${record.year}</b></span>
+      ${sleeve(album.title,album.artist,{kind:'album',size:500,priority:true,eager:true})}
+    </a>
+    <div class="edition-caption"><div><span>Most-played album · ${record.year} sample</span><a href="${url}">${esc(album.title)} <i>by ${esc(album.artist)}</i></a></div>
+      <b>${playCount(album.plays)}</b></div>`;
+}
+
 function savedRecords(records) {
-  if (!records.length) return '';
-  return `<nav class="saved-history" aria-label="Saved histories"><span>On this device</span>${records.map(record =>
-    `<a href="${hrefFor(record.pid)}">${esc(record.display || 'My listening history')} ${icon.arrow}</a>`).join('')}</nav>`;
+  const library = store.get('liner.savedLibrary') === '1';
+  if (!records.length && !library) return '';
+  return `<nav class="saved-history" aria-label="Saved music"><span>On this device</span>${records.map(record =>
+    `<a href="${hrefFor(record.pid)}">${esc(record.display || 'My listening history')} ${icon.arrow}</a>`).join('')}${library ? `<a href="#/library">My saved songs ${icon.arrow}</a>` : ''}</nav>`;
 }
 
 function showSourceAvailability(description) {
@@ -113,21 +125,30 @@ export function renderHome() {
   const saved = profiles.list().filter(item => item.pid !== 'demo');
   root.innerHTML = `<div class="wrap archive-front">
     <header class="archive-front__intro">
-      <div class="front-title"><p>Free to use <span aria-hidden="true">·</span> <a href="https://github.com/owenawsong/liner">Open source ${icon.out}</a></p>
-        <h1>Your music stats, <span>year by year.</span></h1></div>
-      <div class="archive-front__action"><p>Bring your Spotify export or Last.fm history. See your top artists and albums, then go back to the month you first played a favorite song.</p>
+      <div class="front-title"><h1>Music stats.<em>Free &amp; <br>open source.</em></h1>
+        <p>Open your Spotify history. Find the albums you had on repeat, the month an artist took over, and the song you always played next.</p>
         <div class="front-actions"><a class="btn btn--ink" href="#/start">Get started ${icon.arrow}</a>
           <a class="front-demo-link" href="#/demo">Explore the demo ${icon.arrow}</a></div></div>
+      <div class="edition"><div id="edition-record">${recordOfTheYear(record)}</div>
+        <div class="edition-years" role="group" aria-label="Browse sample records by year">${coverYears.map(item =>
+          `<button type="button" aria-pressed="${item.year === record.year}" data-edition-year="${item.year}">${item.year}</button>`).join('')}</div></div>
     </header>
     ${savedRecords(saved)}
+    <section class="front-included" id="included" aria-labelledby="included-title">
+      <div><h2 id="included-title">Your full history,<br><em>at no charge.</em></h2>
+        <a class="front-text-link" href="https://github.com/owenawsong/liner">Read the source on GitHub ${icon.out}</a></div>
+      <div class="included-points"><div><h3>Every year in your file</h3><p>Compare any two years, open a particular month, or follow one artist from your first play to your latest.</p></div>
+        <div><h3>Your files stay on your device</h3><p>Open your Spotify listening history or a CSV of your saved songs in this browser. You can come back to either without a Sleeve account.</p></div></div>
+    </section>
     <section id="features" class="front-shelf" aria-labelledby="shelf-title">
-      <div class="front-shelf__head"><div class="front-shelf__choice"><h2 id="shelf-title">Sample charts</h2>
+      <header class="shelf-heading"><h2 id="shelf-title">Inside a listening year</h2><p>Try the charts with a sample history. Choose a year, then open an artist, album, or track.</p></header>
+      <div class="front-shelf__head"><div class="front-shelf__choice">
         <div class="shelf-types" role="group" aria-label="Rank by category">${Object.entries(chartTypes).map(([key,label]) =>
           `<button type="button" data-chart-type="${key}" aria-pressed="${key===selectedChart}" aria-controls="year-selection">${label}</button>`).join('')}</div></div>
         <div class="front-shelf__years" role="group" aria-label="Sample listening year">${coverYears.map(item =>
           `<button type="button" aria-pressed="${item.year === record.year}" data-preview-year="${item.year}">${item.year}</button>`).join('')}</div></div>
       <div id="year-selection">
-        <ol class="front-shelf__albums" aria-label="Top three ${selectedChart} of ${record.year}">${sampleShelf(record,selectedChart)}</ol>
+        <ol class="front-shelf__albums" aria-label="Top three ${selectedChart} of ${record.year}">${sampleShelf(record,selectedChart,false)}</ol>
         <div class="front-shelf__foot"><p id="shelf-announcement" role="status">Top three ${selectedChart} from ${playCount(record.plays)} in the ${record.year} sample.</p><a class="shelf-year-link" href="#/demo/top/${selectedChart}/in/y${record.year}">See all ${selectedChart} in ${record.year} ${icon.arrow}</a></div>
       </div>
     </section>
@@ -160,15 +181,16 @@ export function renderHome() {
         <a href="#/demo/insights"><span><small>Listening insights</small><b>Which discoveries stuck around?</b></span>${icon.arrow}</a></div></div>
     </section>
     <section id="sources" class="front-sources" aria-labelledby="source-title">
-      <div><h2 id="source-title">See your own stats</h2><p class="front-sources__note">Choose where your plays come from. No Sleeve account needed.</p></div>
+      <div><h2 id="source-title">Open your own music</h2><p class="front-sources__note">Choose what you have on hand. A listening history and a collection of saved songs tell different stories.</p></div>
       <div class="front-sources__choices">
-        <a href="#/start/file"><span><strong>Spotify</strong><small>Import your listening history ZIP or JSON files.</small></span>${icon.arrow}</a>
-        <a href="#/start/lastfm"><span><strong>Last.fm</strong><small id="front-lastfm-status">Check availability for your public profile.</small></span>${icon.arrow}</a>
+        <a href="#/start/file"><span><strong>Listening history</strong><small>Spotify ZIP or JSON · play counts, eras and comparisons.</small></span>${icon.arrow}</a>
+        <a href="#/start/library"><span><strong>Saved songs &amp; playlists</strong><small>Exportify CSV · browse the tracks you kept and when you added them.</small></span>${icon.arrow}</a>
+        <a href="#/start/lastfm"><span><strong>Last.fm</strong><small id="front-lastfm-status">Check live import availability.</small></span>${icon.arrow}</a>
       </div>
     </section>
     <section class="front-faq" id="faq" aria-labelledby="faq-title"><h2 id="faq-title">Questions</h2><div>
       <details><summary>What’s included for free?</summary><p>Every chart, your full imported history, and Discover. Sleeve’s code is MIT-licensed, and you can <a href="https://github.com/owenawsong/liner#run-it-yourself">run your own copy</a>. Optional AI liner notes use a shared daily allowance.</p></details>
-      <details><summary>Can I start without a history file?</summary><p>Explore the sample library, or connect Spotify to Last.fm to start recording future plays. For past Spotify listening, request a copy of your history. <a href="#/start/none">Set up tracking</a></p></details>
+      <details><summary>Can I start without a history file?</summary><p>Yes. Export a Spotify playlist or Liked Songs with Exportify and <a href="#/start/library">open the CSV</a> to explore what you saved. For play counts and listening dates, <a href="#/start/file">use your Spotify listening history</a>.</p></details>
       <details><summary>Who can see my listening history?</summary><p>Imported plays stay in this browser. Artwork lookups send album or artist names to music services. Optional AI notes send a listening summary. <a href="#/privacy">Privacy details</a></p></details>
       <details><summary>Where does the sample music come from?</summary><p>The albums are real. Their play counts come from a generated listening history. The sample shelf counts plays of 30 seconds or more.</p></details>
     </div></section>
@@ -181,7 +203,7 @@ export function renderHome() {
   const categories = $('.shelf-types',root);
   function updateShelf(next) {
     const list = $('.front-shelf__albums',root);
-    list.innerHTML = sampleShelf(next,selectedChart);
+    list.innerHTML = sampleShelf(next,selectedChart,false);
     list.setAttribute('aria-label',`Top three ${selectedChart} of ${next.year}`);
     list.scrollLeft = 0;
     $('#shelf-announcement',root).textContent = `Top three ${selectedChart} from ${playCount(next.plays)} in the ${next.year} sample.`;
@@ -201,6 +223,8 @@ export function renderHome() {
     if (!next || next.year === selectedYear) return;
     selectedYear = next.year;
     selectedMonth = null;
+    $('#edition-record',root).innerHTML = recordOfTheYear(next);
+    for (const option of root.querySelectorAll('[data-edition-year]')) option.setAttribute('aria-pressed',String(Number(option.dataset.editionYear) === year));
     for (const option of years.querySelectorAll('button')) option.setAttribute('aria-pressed', String(Number(option.dataset.previewYear) === year));
     updateShelf(next);
     yearSelect.value = String(year);
@@ -209,6 +233,10 @@ export function renderHome() {
   years.addEventListener('click', event => {
     const button = event.target.closest('[data-preview-year]');
     if (button) chooseYear(Number(button.dataset.previewYear));
+  });
+  $('.edition-years',root).addEventListener('click',event => {
+    const button = event.target.closest('[data-edition-year]');
+    if (button) chooseYear(Number(button.dataset.editionYear));
   });
   yearSelect.addEventListener('change', () => chooseYear(Number(yearSelect.value)));
   function chooseMonth(button) {

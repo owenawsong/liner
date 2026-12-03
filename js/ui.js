@@ -1,4 +1,4 @@
-import { cataloguePicture, usableImage } from './release-art.js';
+import { cachedArt, rememberSourcePicture, thumbnailSources, usableImage } from './release-art.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -21,17 +21,20 @@ const INKS = ['#E9E4D8', '#16305C', '#D2512F', '#EDB93B', '#2C6B55', '#7E3F6F', 
 
 export function sleeve(title, artist, { img = '', size = 44, round = false, cls = '', kind, priority = false, eager = false } = {}) {
   const k = kind || 'album';
-  const known = cataloguePicture(k, title, artist);
+  if (img) rememberSourcePicture(k, title, artist, img);
+  const known = cachedArt(k, title, artist);
   const source = usableImage(img) ? img : usableImage(known) ? known : '';
   const lookup = title ? ` data-art="${esc(JSON.stringify([k, title, k === 'artist' ? '' : artist]))}"` : '';
-  const image = source ? `<img class="in" src="${esc(source)}" alt="" loading="${priority || eager ? 'eager' : 'lazy'}" decoding="async"${priority ? ' fetchpriority="high"' : ''}>` : '';
+  const sources = source && thumbnailSources(source, size);
+  const responsive = sources ? ` sizes="${Number(size)}px" srcset="${esc(sources)}"` : '';
+  const image = source ? `<img class="in"${responsive} src="${esc(source)}" alt="" loading="${priority || eager ? 'eager' : 'lazy'}" decoding="async"${priority ? ' fetchpriority="high"' : ''}>` : '';
   const fallback = k === 'artist' ? esc(initials(title)) : '<span>Cover unavailable</span>';
-  return `<span class="sleeve sleeve--${k}${round ? ' sleeve--round' : ''}${cls ? ` ${cls}` : ''}" style="--s:${size}px"${lookup}${source ? ' data-done="1"' : ''} aria-hidden="true"><span class="sleeve__fallback">${fallback}</span>${image}</span>`;
+  return `<span class="sleeve sleeve--${k}${round ? ' sleeve--round' : ''}${cls ? ` ${cls}` : ''}" style="--s:${size}px"${lookup}${source ? ' data-done="1"' : ''}${priority ? ' data-art-priority="high"' : ''} aria-hidden="true"><span class="sleeve__fallback">${fallback}</span>${image}</span>`;
 }
 // The right sleeve for a song: its album cover when we know the album.
 export const trackSleeve = (t, opts = {}) => (t.album
-  ? sleeve(t.album, t.artist, { ...opts, kind: 'album' })
-  : sleeve(t.name || t.track, t.artist, { ...opts, kind: 'track' }));
+  ? sleeve(t.album, t.artist, { img:t.image, ...opts, kind: 'album' })
+  : sleeve(t.name || t.track, t.artist, { img:t.image, ...opts, kind: 'track' }));
 
 export function avatar(name, img, size = 56) {
   const h = hash(name);
