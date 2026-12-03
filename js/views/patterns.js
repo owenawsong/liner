@@ -1,5 +1,5 @@
 import { $, $$, esc, num, monthYear, pct } from '../ui.js';
-import { onLeave } from '../core.js';
+import { hrefFor, onLeave } from '../core.js';
 import { topIn } from '../analysis.js';
 import { patterns, genreEvolution } from '../patterns.js';
 import { cachedArtist, artistInfo } from '../meta.js';
@@ -14,6 +14,12 @@ const METRICS = {
 let selectedMetric = 'plays';
 
 export function patternsView(ctx, banner) {
+  if (ctx.args?.[0] === 'sound') {
+    $('#tab').innerHTML = `${banner}<a class="source-back" href="${hrefFor(ctx.pid,'patterns')}">← All listening charts</a>
+      ${audioPanelHTML(ctx)}`;
+    bindAudioPanel(ctx);
+    return;
+  }
   const data = patterns(ctx.A);
   const topArtists = topIn(ctx.A, 'artists', -Infinity, Infinity, 24);
   const topPlays = topArtists.reduce((sum, a) => sum + a.plays, 0);

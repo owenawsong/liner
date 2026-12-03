@@ -63,6 +63,9 @@ export async function candidatePool(A, seeds, signal, onProgress = () => {}) {
     const batch = seeds.slice(i, i + 2);
     const result = await Promise.allSettled(batch.map((seed) => cached(`similar:${normalize(seed.name)}`,
       () => lastfm.similar(seed.name, signal, 35), signal)));
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    const blocked = result.find(r => r.status === 'rejected' && r.reason?.code === 33);
+    if (blocked) throw blocked.reason;
     result.forEach((r, j) => { if (r.status === 'fulfilled') rows.push({ seed: batch[j], matches: r.value }); });
     onProgress(Math.min(i + batch.length, seeds.length), seeds.length);
   }

@@ -9,7 +9,7 @@ Sleeve's own source code is licensed under MIT. External services and materials 
 | Google Fonts: Archivo, Funnel Display, Funnel Sans, Geist Mono | Remote font styles and files. Fonts are not bundled by this build; consult their upstream authors' font licenses when self-hosting. |
 | Last.fm | Public listening, catalogue, tags and artist audience data. A host must supply an API read key and follow Last.fm's terms. |
 | MusicBrainz / Cover Art Archive / CritiqueBrainz | Music identity, artwork links and secondary community context. Individual databases, review content and images have their own licenses. |
-| Deezer / iTunes | Artist photos and album/track artwork lookups. The code license does not license those images. |
+| Deezer / iTunes | Artist photos and album or track artwork. The sample catalogue records Deezer album IDs, artist IDs and image references. The browser loads the images from their original CDN. Image rights remain with their respective owners. |
 | AcousticBrainz | Optional recording analysis with visible source and coverage; see [AUDIO_COVERAGE.md](docs/AUDIO_COVERAGE.md). |
 | OpenRouter and model providers | Optional writing from derived facts. Provider and exact model terms must be reviewed by a production host. |
 

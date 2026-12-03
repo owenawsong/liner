@@ -2,8 +2,8 @@ import { $, store, idb } from './ui.js';
 import * as lastfm from './sources/lastfm.js';
 import * as listenbrainz from './sources/listenbrainz.js';
 import * as spotify from './sources/spotify.js';
-import { sampleArchive } from './sources/demo.js';
 import { analyze } from './analysis.js';
+import { combineListeningRows } from './archive-merge.js';
 import { clearTaste } from './taste.js';
 import { getExclusions, exclusionsSignature, filterHistory } from './filters.js';
 
@@ -39,13 +39,15 @@ export const profiles = {
 
 /* ---------- Archives ----------
    An archive holds a Spotify export and/or a full history imported from a live
-   source. The export is exact, so it wins wherever the two overlap. */
+   source. Only matched plays are replaced by the export. */
 const cache = new Map();
 
 export async function getArchive(pid) {
   if (cache.has(pid)) return cache.get(pid).archive;
   let a;
   if (pid === 'demo') {
+    const { sampleArchive } = await import('./sources/demo.js');
+    if (cache.has(pid)) return cache.get(pid).archive;
     const rows = sampleArchive();
     a = { export: { rows, extended: true, from: rows[0].t, to: rows[rows.length - 1].t, sample: true, podcasts: 0 }, live: null, ver: 1 };
   } else {
@@ -55,10 +57,16 @@ export async function getArchive(pid) {
   return a;
 }
 
-export async function setArchive(pid, a) {
-  a.ver = Date.now();
-  if (pid !== 'demo' && !await idb.set(`archive:${pid}`, a)) throw new Error('This browser could not save your listening history. Check available storage and try again.');
-  cache.set(pid, { archive: a });
+export async function updateArchive(pid, change) {
+  const apply = current => {
+    const before = current || { export: null, live: null, ver: 0 };
+    const next = change(before);
+    if (before === next) return before;
+    return { ...next, ver: Math.max(Date.now(), (before.ver || 0) + 1) };
+  };
+  const next = pid === 'demo' ? apply(await getArchive(pid)) : await idb.update(`archive:${pid}`, apply);
+  cache.set(pid, { archive: next });
+  return next;
 }
 
 export async function clearArchive(pid) {
@@ -78,12 +86,7 @@ export async function clearArchive(pid) {
 }
 
 export function mergedRows(a) {
-  const ex = a?.export?.rows || [];
-  const live = a?.live?.rows || [];
-  if (!ex.length) return live;
-  if (!live.length) return ex;
-  const cut = a.export.to + 60000;
-  return ex.concat(live.filter((r) => r.t > cut));
+  return combineListeningRows(a);
 }
 
 export const hasArchive = (a) => !!(a?.export?.rows?.length || a?.live?.rows?.length);
@@ -129,16 +132,18 @@ export async function prepareAnalysis(pid,a,signal) {
   if(signal?.aborted)throw new DOMException('Cancelled','AbortError');
   A=A?.plays?A:null;
   if(A){A.rows=rows.filter(r=>r.track&&r.artist&&(r.ms==null||r.ms>=minMs));A.filterSignature=filterSignature;A.exclusions={excluded:filtered.excluded,total:original.length,items:rules.length};}
-  cache.set(pid,{archive:a,A,minMs,ver:a.ver,filterSignature});
+  // A worker can finish after a concurrent import or profile removal. Never
+  // replace a newer archive (or resurrect a removed one) with its old snapshot.
+  if (cache.get(pid)?.archive === a) cache.set(pid,{archive:a,A,minMs,ver:a.ver,filterSignature});
   return A;
 }
 
-// Deduplicate plays that arrive from more than one place (same song within a minute).
+// Repeated live batches retain the source's timestamps. Adjacent repeats count.
 export function dedupe(rows) {
   const seen = new Set();
   const out = [];
   for (const r of rows.sort((x, y) => x.t - y.t)) {
-    const k = `${Math.round(r.t / 60000)}|${String(r.artist || '').toLowerCase()}|${String(r.track || '').toLowerCase()}`;
+    const k = JSON.stringify([r.t, String(r.artist || '').toLowerCase(), String(r.track || '').toLowerCase()]);
     if (seen.has(k)) continue;
     seen.add(k);
     out.push(r);

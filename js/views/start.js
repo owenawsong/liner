@@ -1,28 +1,69 @@
-import { $, esc, icon } from '../ui.js';
+import { $, esc, icon, store } from '../ui.js';
 import { view, go, hrefFor, pidFor, profiles, SOURCES } from '../core.js';
-import { mountLookup } from './connect.js';
+import { mountLookup, lastfmPauseNotice } from './connect.js';
 import { dropzone, bindDrops } from '../components.js';
 import { handleFiles } from '../actions.js';
 
-export function renderStart(choice='') {
-  if(!['','lastfm','none','file'].includes(choice))choice='lastfm';
-  const active=choice||'lastfm',returning=profiles.list().filter(p=>p.pid!=='demo');
-  view().innerHTML=`<div class="wrap welcome-start"><a class="welcome-start__back" href="#/">${icon.back} Sleeve</a>
-    <ol class="welcome-steps" aria-label="Profile setup"><li aria-current="step"><span>01</span>Connect</li><li><span>02</span>Prepare</li><li><span>03</span>Explore</li></ol>
-    <header class="welcome-start__head"><span class="label">YOUR LISTENING RECORD</span><h1>${active==='none'?'Start with your next song.':active==='file'?'Bring your Spotify history.':'Your music is already a story.'}</h1><p>${active==='none'?'A free Last.fm account can log your future plays. Explore the demo while your own record grows.':active==='file'?'Open the history ZIP Spotify sent you. The file is read on this device.':'Enter your Last.fm username to find the artists that stayed, the changes you missed, and a record to play next.'}</p></header>
-    ${returning.length?`<section class="welcome-start__saved" aria-label="Saved listening records"><span class="label">CONTINUE A SAVED RECORD</span>${returning.map(p=>`<a href="${hrefFor(p.pid)}">${esc(p.display)} ${icon.arrow}</a>`).join('')}</section>`:''}
-    <nav class="welcome-start__sources" aria-label="Choose your listening source">${[['lastfm','Last.fm'],['file','Spotify history ZIP'],['none','Starting fresh']].map(([id,label])=>`<a href="#/start/${id}"${active===id?' aria-current="page"':''}>${label}</a>`).join('')}</nav>
-    <div class="welcome-start__grid"><section class="welcome-connect" id="start-panel"></section><aside class="welcome-expect"><span class="label">WHAT YOU WILL OPEN</span><ol><li><b>A personal overview</b><p>Your current rotation and the changes supported by your recorded plays.</p></li><li><b>Details worth following</b><p>Artist histories, genre shifts and listening habits, with links into the dates behind each finding.</p></li><li><b>A place to start listening</b><p>Recommendations connected to your record, checked against real artist catalogues.</p></li></ol><a href="#/demo">See it with the demo ↗</a></aside></div>
-    <details class="welcome-advanced"><summary>Advanced connections & file help</summary><div><a href="#/connect/file">How to request a Spotify history file ↗</a><a href="#/connect/spotify">I have a Spotify developer app ↗</a><a href="#/settings">Settings ↗</a></div><p>Your original Spotify ZIP from a stats.fm import works too. Sleeve does not connect to your stats.fm account.</p></details></div>`;
-  const panel=$('#start-panel');
-  if(active==='lastfm') {
-    panel.innerHTML=`<h2>Find your listening history</h2>${!SOURCES.lastfm.isLive()?'<p class="welcome-connect__quiet">Last.fm is not configured on this installation. <a href="#/settings">Add a read key in Settings</a>, or try the demo or a history file.</p>':''}<div id="start-lookup"></div><div class="welcome-connect__preparation"><b>One setup, then your record.</b><p>Your history imports automatically. Large accounts need more time; you can follow the play count, resume an interrupted import, or explore while it prepares.</p></div><p class="welcome-connect__quiet">Your listening record is saved in this browser. Optional AI writing uses a summary of measured findings. <a href="#/settings">Change AI writing before setup ↗</a> · <a href="#/privacy">Privacy ↗</a></p>`;
-    const input=mountLookup($('#start-lookup'),{source:'lastfm',id:'start-lastfm',cta:'Prepare my profile',label:'Last.fm username',onConfirm:res=>go(hrefFor(pidFor('lastfm',res.user.name)))});
-    if(choice==='lastfm' && matchMedia('(min-width:761px)').matches)input.focus({preventScroll:true});
-  } else if(active==='file') {
-    panel.innerHTML=`<h2>Open your Spotify ZIP</h2>${dropzone({big:true,title:'Drop your history ZIP here',sub:'Or choose the file. Raw history stays on this device.'})}<p class="welcome-connect__quiet">Use the original file from Spotify, including one you uploaded to stats.fm. <a href="#/connect/file">Need to request it? ↗</a></p><a class="link" href="#/start/lastfm">Use a Last.fm username instead ${icon.arrow}</a>`;
-    bindDrops(panel,handleFiles);
-  } else {
-    panel.innerHTML=`<h2>Connect Spotify to a listening log</h2><p class="welcome-new__limit">A new Last.fm account records <b>future plays</b>. It cannot recover your past Spotify listening automatically.</p><ol class="welcome-new__steps"><li><span>1</span><div><b>Make a free Last.fm account</b><p>Then enable Spotify Scrobbling in Last.fm's Applications settings.</p></div></li><li><span>2</span><div><b>Play a song, then come back</b><p>Enter the same Last.fm username here. Your own record grows as new songs are logged.</p></div></li></ol><a class="btn btn--ink" href="#/connect/lastfm">Set up Last.fm ${icon.arrow}</a><a class="welcome-new__return" href="#/start/lastfm">Already connected? Enter your username ↗</a><div class="welcome-new__past"><span class="label">YOUR PAST IS OPTIONAL</span><p>A Spotify history file can add earlier listening. Request it separately; Spotify needs time to prepare it.</p><a class="link" href="#/connect/file">How to request your history ↗</a></div>`;
+const sourceTitles = { library: 'Import saved music', file: 'Import Spotify listening history', lastfm: 'Connect Last.fm', none: 'Start a listening history' };
+
+async function lastfmForm(panel) {
+  panel.innerHTML = '<p role="status">Checking Last.fm access…</p><a href="#/start/library">Import saved Spotify music</a>';
+  const state = await SOURCES.lastfm.checkConnection();
+  if (!panel.isConnected) return;
+  if (['unconfigured','pro-required'].includes(state)) { panel.innerHTML = lastfmPauseNotice(state); return; }
+  panel.innerHTML = `<div id="start-lookup"></div>
+    <p class="source-footnote">${state === 'ready' ? 'Recent plays appear first. Older scrobbles load in the background.' : 'Sleeve couldn’t verify the connection. Try your username or <a href="#/start/library">import saved Spotify music</a>.'}</p>`;
+  const lookup = $('#start-lookup', panel);
+  mountLookup(lookup, { source: 'lastfm', id: 'start-lastfm', label: 'Public Last.fm username',
+    cta: 'Open my history', onConfirm: result => go(hrefFor(pidFor('lastfm', result.user.name))) });
+}
+
+export async function renderStart(choice = '') {
+  const root = view();
+  const active = Object.hasOwn(sourceTitles, choice) ? choice : '';
+  const saved = profiles.list().filter(record => record.pid !== 'demo');
+  const hasLibrary = store.get('liner.savedLibrary') === '1';
+  root.innerHTML = `<div class="wrap source-page">
+    <a class="source-back" href="${active ? '#/start' : '#/'}">${icon.back} ${active ? 'All sources' : 'Home'}</a>
+    <h1>${sourceTitles[active] || 'Bring your music'}</h1>
+    <div id="start-panel" class="source-body"></div>
+    <p class="source-privacy">Your imports are stored in this browser. <a href="#/privacy">Privacy</a> · <a href="#/settings">Settings</a></p>
+  </div>`;
+  const panel = $('#start-panel', root);
+  if (active === 'library') {
+    const { mountSavedImport } = await import('./saved-library.js');
+    if (panel.isConnected) mountSavedImport(panel);
+    return;
   }
+  if (active === 'lastfm') return lastfmForm(panel);
+  if (active === 'file') {
+    panel.innerHTML = `<p>Choose the original ZIP from Spotify, or the JSON history files inside it.</p>
+      ${dropzone({ big: true, title: 'Choose a history file', sub: 'Or drop a ZIP or JSON file here.' })}
+      <p class="source-footnote"><a href="#/connect/file">Request a copy from Spotify</a></p>`;
+    bindDrops(panel, handleFiles);
+    return;
+  }
+  if (active === 'none') {
+    panel.innerHTML = '<p role="status">Checking Last.fm access…</p><a href="#/start/library">Import saved Spotify music</a>';
+    const status = await SOURCES.lastfm.checkConnection();
+    if (!panel.isConnected) return;
+    const paused = ['unconfigured','pro-required'].includes(status);
+    panel.innerHTML = `<p>Last.fm can record what you play on Spotify from today onward.</p>
+      ${paused ? lastfmPauseNotice(status) : `<a class="btn btn--ink" href="#/connect/lastfm">Set up Last.fm ${icon.arrow}</a>`}
+      ${paused ? '<p class="source-footnote">To start recording on Last.fm itself, <a href="https://www.last.fm/join" target="_blank" rel="noopener noreferrer">create an account</a> and enable Spotify Scrobbling in Applications.</p>' : ''}
+      <p class="source-footnote">For earlier listening, <a href="#/connect/file">request your Spotify history</a>.</p>`;
+    return;
+  }
+  panel.innerHTML = `${saved.length || hasLibrary ? `<div class="source-saved"><h2>Saved on this device</h2>${hasLibrary ? `<a href="#/library">Your saved music ${icon.arrow}</a>` : ''}${saved.map(record =>
+    `<a href="${hrefFor(record.pid)}">${esc(record.display || 'My listening history')} ${icon.arrow}</a>`).join('')}</div>` : ''}
+    <p>Start with the music you saved or the history of what you played.</p>
+    <div class="source-options"><a href="#/start/library"><span><strong>Spotify saved music</strong><small>Open Liked Songs, saved albums or playlists from an Exportify CSV.</small></span>${icon.arrow}</a>
+      <a href="#/start/file"><span><strong>Spotify listening history</strong><small>See your plays and listening time from Spotify’s ZIP or JSON.</small></span>${icon.arrow}</a>
+      <a href="#/start/lastfm"><span><strong>Last.fm</strong><small id="source-lastfm-description">Use your public username.</small></span>${icon.arrow}</a></div>
+    <div class="source-alternatives"><a href="#/start/none">Start tracking from today</a><a href="#/demo/history">Browse the sample</a></div>
+    <details class="source-help"><summary>Other connections</summary><p>If you have a Spotify developer app, <a href="#/connect/spotify">connect it here</a>. For stats.fm, use the original Spotify ZIP you uploaded there.</p></details>`;
+  const lastfm = $('#source-lastfm-description', panel);
+  SOURCES.lastfm.checkConnection().then(state => {
+    if (lastfm.isConnected && ['unconfigured', 'pro-required'].includes(state)) lastfm.textContent = 'Live imports are currently paused.';
+  });
 }

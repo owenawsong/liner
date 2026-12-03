@@ -6,10 +6,10 @@ const { ratingsReviewsHTML, shelfImportPreview, discoveryIntroduction } = await 
 const { tasteKey } = await import('../js/taste.js');
 
 test('discovery introduces sparse, saved-only and empty records without inventing a current rotation',()=>{
-  assert.match(discoveryIntroduction([{name:'First artist',recentPlays:1}],{artists:[{}]}),/early selection from a small record/);
+  assert.match(discoveryIntroduction([{name:'First artist',recentPlays:1}],{artists:[{}]}),/Recently played: First artist/);
   const saved=discoveryIntroduction([{name:'Saved favorite',recentPlays:0}],{artists:[]});
-  assert.match(saved,/saved favorites/);assert.doesNotMatch(saved,/latest recorded rotation/);
-  assert.match(discoveryIntroduction([],{artists:[]}),/no artist starting points/);
+  assert.match(saved,/saved favorites/);assert.doesNotMatch(saved,/Recently played/);
+  assert.equal(discoveryIntroduction([], {artists:[]}), '');
 });
 
 test('community scores need valid values and enough votes, and never imply an imported AOTY score', () => {
@@ -22,7 +22,7 @@ test('community scores need valid values and enough votes, and never imply an im
   const html = ratingsReviewsHTML('Album', 'Artist', group, 2);
   assert.match(html, /Search Album of the Year/);
   assert.match(html, /Search Rate Your Music/);
-  assert.match(html, /their scores are not imported/);
+  assert.match(html, /their scores are not imported/i);
   assert.match(html, /2 written reviews/);
 });
 

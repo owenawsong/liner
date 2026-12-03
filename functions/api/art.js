@@ -10,10 +10,14 @@ const HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-re
 const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '')
   .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const same = (a, b) => { const x = norm(a), y = norm(b); return !!x && x === y; };
-const imageURL = (value) => {
-  try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password && u.hostname.endsWith('.dzcdn.net') ? u.href : ''; }
-  catch { return ''; }
-};
+function imageURL(value, type) {
+  try {
+    const url = new URL(value);
+    const [, images, category, hash] = url.pathname.split('/');
+    if (images !== 'images' || category !== type || !hash || hash === 'd41d8cd98f00b204e9800998ecf8427e') return '';
+    return url.protocol === 'https:' && !url.username && !url.password && url.hostname.endsWith('.dzcdn.net') ? url.href : '';
+  } catch { return ''; }
+}
 
 async function deezer(path, signal) {
   const ctrl = new AbortController();
@@ -34,17 +38,18 @@ async function lookup([kind, name, artist], signal) {
   if (kind === 'artist') {
     const list = await deezer(`/search/artist?q=${encodeURIComponent(name)}&limit=5`, signal);
     const hit = list?.find((a) => same(a.name, name));
-    return hit && !/\/artist\/\//.test(hit.picture_big) ? imageURL(hit.picture_big) : '';
+    return imageURL(hit?.picture_big, 'artist');
   }
   if (kind === 'album') {
-    const list = await deezer(`/search/album?q=${encodeURIComponent(`artist:"${artist}" album:"${name}"`)}&limit=5`, signal)
-      || [];
+    // Free text also returns standard releases that Deezer's fielded search
+    // omits. Accept the result only after checking both full identity fields.
+    const list = await deezer(`/search/album?q=${encodeURIComponent(artist + ' ' + name)}&limit=15`, signal);
     const hit = list.find((a) => same(a.artist?.name, artist) && same(a.title, name));
-    return imageURL(hit?.cover_big);
+    return imageURL(hit?.cover_big, 'cover');
   }
   const list = await deezer(`/search/track?q=${encodeURIComponent(`artist:"${artist}" track:"${name}"`)}&limit=5`, signal) || [];
   const hit = list.find((t) => same(t.artist?.name, artist) && same(t.title, name));
-  return imageURL(hit?.album?.cover_big);
+  return imageURL(hit?.album?.cover_big, 'cover');
 }
 
 export async function onRequestGet({ request, waitUntil }) {
@@ -61,7 +66,7 @@ export async function onRequestGet({ request, waitUntil }) {
   let cursor = 0;
   const results = new Array(items.length);
   async function resolve(item) {
-    const key = new Request(`https://liner-art.cache/v3/${item.map((x) => encodeURIComponent(norm(x))).join('/')}`);
+    const key = new Request(`https://liner-art.cache/v4/${item.map((x) => encodeURIComponent(norm(x))).join('/')}`);
     const hit = await cache.match(key);
     if (hit) return hit.text();
     if (ctrl.signal.aborted) return null;

@@ -1,7 +1,10 @@
 // Sleeve service worker: keeps the app shell available offline.
 // Live data (Last.fm, ListenBrainz, Spotify, artwork) always goes to the network.
-const CACHE = 'sleeve-v7';
+const CACHE = 'sleeve-v13';
 const SHELL = [
+  './saved-library.css', './js/saved-library.js', './js/views/saved-library.js',
+  './history.css', './explore.css', './js/views/history.js', './js/archive-merge.js', './js/cover-years.js', './js/underplayed.js', './js/release-art.js',
+  './js/home-compare.js', './js/share-changes.js', './js/history-links.js', './js/listening-clock.js',
   './js/setup-presentation.js', './js/writing-claims.js',
   './', './index.html', './styles.css', './sleeve.css', './profile.css', './welcome.css', './journey.css', './discover.css', './analysis.css', './audio.css', './js/profile-nav.js', './js/color.js', './js/theme.js', './js/views/start.js', './js/views/settings.js', './config.js', './manifest.webmanifest', './assets/mark.svg',
   './js/app.js', './js/ui.js', './js/core.js', './js/components.js', './js/analysis.js', './js/export.js', './js/actions.js', './js/meta.js', './js/ai.js', './js/sync.js', './js/evolution.js', './js/patterns.js', './js/taste.js', './js/discovery.js',

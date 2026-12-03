@@ -1,9 +1,36 @@
 // Reads Spotify's "Download your data" export in the browser. Nothing is uploaded.
+import { uniqueExportRows } from './archive-merge.js';
 
 const HISTORY_FILE = /(Streaming_History_Audio|StreamingHistory_music|StreamingHistory\d*)[^/]*\.json$/i;
 // ListenBrainz exports: listens as .jsonl (one per line) or a JSON array.
 const LB_FILE = /(^|\/)(listens[^/]*\.json|[^/]*\.jsonl)$/i;
 const wanted = (n) => HISTORY_FILE.test(n) || LB_FILE.test(n);
+
+let zipReaderPromise;
+function loadZipReader() {
+  if (window.JSZip?.loadAsync) return Promise.resolve(window.JSZip);
+  if (!zipReaderPromise) {
+    zipReaderPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = new URL('../assets/vendor/jszip.min.js', import.meta.url).href;
+      const unavailable = () => {
+        script.remove();
+        reject(new Error('The ZIP reader is unavailable. Reconnect and try again, or unzip the archive and choose the listening-history JSON files.'));
+      };
+      script.onerror = unavailable;
+      script.onload = () => {
+        if (!window.JSZip?.loadAsync) return unavailable();
+        script.remove();
+        resolve(window.JSZip);
+      };
+      document.head.append(script);
+    }).catch(error => {
+      zipReaderPromise = null;
+      throw error;
+    });
+  }
+  return zipReaderPromise;
+}
 
 export async function readExport(files, onProgress = () => {}) {
   const chunks = [];
@@ -12,11 +39,11 @@ export async function readExport(files, onProgress = () => {}) {
   for (let i = 0; i < all.length; i++) {
     const f = all[i];
     if (/\.zip$/i.test(f.name) || /zip/.test(f.type)) {
-      if (!window.JSZip) throw new Error("The ZIP reader didn't load. Check your connection and refresh the page.");
       let zip;
       onProgress(`Opening ${f.name}`);
+      const reader = await loadZipReader();
       await new Promise((resolve) => setTimeout(resolve, 0));
-      try { zip = await window.JSZip.loadAsync(f); } catch { throw new Error(`"${f.name}" isn't a ZIP file Sleeve can open.`); }
+      try { zip = await reader.loadAsync(f); } catch { throw new Error(`"${f.name}" isn't a ZIP file Sleeve can open.`); }
       const names = Object.keys(zip.files).filter((n) => wanted(n) && !zip.files[n].dir);
       for (let j = 0; j < names.length; j++) {
         const label = names[j].split('/').pop();
@@ -53,17 +80,7 @@ export async function readExport(files, onProgress = () => {}) {
   const podcasts = rows.length - music.length;
   if (!music.length) throw new Error('The file has no music plays Sleeve can show. Try a Spotify listening-history ZIP.');
   if (music.some((r) => r.src === 'listenbrainz') && music.some((r) => r.src === 'export')) throw new Error('Choose Spotify files or a ListenBrainz export, not both at once.');
-  const detailed = music.filter((r) => r.skipped !== null);
-  if (detailed.length) {
-    const from = detailed[0].t, to = detailed[detailed.length - 1].t;
-    music = music.filter((r) => r.skipped !== null || r.t + (r.ms || 0) < from || r.t + (r.ms || 0) > to);
-  }
-  const seen = new Set();
-  music = music.filter((r) => {
-    const key = `${r.t}|${r.artist}|${r.track}`;
-    if (seen.has(key)) return false;
-    seen.add(key); return true;
-  });
+  music = uniqueExportRows(music);
   const lb = music.length && music.every((r) => r.src === 'listenbrainz');
   return {
     rows: music,

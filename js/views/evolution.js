@@ -57,7 +57,7 @@ export function evolutionView(ctx, banner) {
     const summary = `Latest ${windowDays} days: ${E.total} plays, ${E.activeArtists} artists. Previous ${windowDays} days: ${E.previous} plays, ${E.previousArtists} artists. Taste shift index: ${E.shift ?? 'insufficient data'}/100. ${E.overlap} of the latest top 20 artists were in the earlier top 20. Newly heard artists: ${E.newArtists}, accounting for ${E.newPlays} plays. Rising: ${list(E.rising)}. Fading: ${list(E.fading)}. Discoveries: ${E.discoveries.slice(0, 5).map((x) => `${x.name} ${x.plays} plays`).join('; ')}.`;
     try {
       const answer = ctx.source === 'demo'
-        ? `Mira's rotation has shifted by ${E.shift ?? 'an unknown amount'} points. ${E.rising[0]?.name || 'A new favorite'} gained the most ground recently, while ${E.newArtists} artists are new to her record. The chart shows when those new names entered her listening.`
+        ? `${E.overlap} artists appeared in the top 20 in both periods. ${E.newArtists} artists were heard for the first time in the later period.`
         : await write('ask', summary, { question: 'What is the most meaningful change in my listening across these two periods? Be specific and do not infer my mood or audio features.', fresh, signal: ctrl.signal });
       if (!out.isConnected) return;
       out.innerHTML = '<p class="ai__text"></p>';

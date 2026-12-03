@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <strong>Your favorite artist was not always your favorite artist.</strong><br>
-  Find the first plays, the years that belonged to them, and the records waiting for another listen.
+  <strong>Music stats. Free and open source.</strong><br>
+  Revisit the albums you had on repeat, compare two listening years, or open the playlists and songs you saved.
 </p>
 
 <p align="center">
@@ -24,9 +24,17 @@
 
 ## A listening history worth opening
 
-**Sleeve turns your Last.fm history or Spotify export into a personal music record.** Follow your taste month by month, find the discoveries that stayed, revisit old favorites, and choose your next record through connections to music you actually play.
+**Sleeve gives you two ways to revisit your music.** A listening history shows what you played, when you played it, and which artists gained ground. A saved-library CSV shows what you collected and when you added it. Both open on your device.
 
-**[The website is live on Cloudflare Pages.](https://liner-c7u.pages.dev/)** No installation, Sleeve account, or API key required to try it. The demo opens immediately; your own history takes a little time to prepare.
+You can try the [public release on Cloudflare Pages](https://liner-c7u.pages.dev/) without installing anything or creating a Sleeve account. To run the version in this checkout, follow the [local preview instructions](#run-it-yourself).
+
+**Hosted Last.fm status, December 1, 2026.** Last.fm is declining the hosted application's read key pending a Pro subscription for its owner. You can explore the sample or import a Spotify history ZIP now. Existing locally saved histories remain readable.
+
+### Take the sample for a spin
+
+On the front page, switch between the top artists, albums and tracks for five sample years. Pick a month to find its most-played album, compare two years to see who gained or lost the biggest share of listening, or pick an artist and see which album kept coming on next. The albums and artwork are real. The sample listening history is generated.
+
+Inside a library, search an artist, album or track by name, or pick an hour on the listening clock to see the songs behind it. Both views have links you can bookmark. Personal history stays in the browser where you imported it.
 
 ### Go deeper than a top ten
 
@@ -34,17 +42,17 @@
 | --- | --- |
 | **When an artist became your artist** | First plays, repeat months, peak listening and a detailed artist history. |
 | **What changed—and what kept coming back** | Equal-period comparisons, rising artists, returns, lasting discoveries and genre history. |
-| **What a year actually sounded like** | Month-by-month timelines, listening eras, any year's review and a shareable year image. |
-| **What to play after your current rotation** | Catalogue-checked albums and starting tracks connected to recent favorites and older listening. Save, pass, mark already heard or undo. |
+| **What a year actually sounded like** | A year of listening with its leading records, a month index, album track lists for the selected period, and links back to those dates. |
+| **What to play after your current rotation** | Find a record you kept playing right after a favorite artist, with the specific track and number of listening days. Discover also surfaces overlooked albums from your archive and checks outside suggestions when the catalogue is available. |
 | **Where your listening habits take shape** | Listening clocks, repeat runs, breadth, concentration, audience reach and questions answered from your saved record. |
 
-Start with the **[overview](https://liner-c7u.pages.dev/#/demo)**, follow a **[change](https://liner-c7u.pages.dev/#/demo/evolution)**, or open **[Discover](https://liner-c7u.pages.dev/#/demo/discover)**. The demo uses real music with synthetic plays; it is an example, not someone else's private history.
+**Your music** shows your recent listening. **History** opens the calendar, listening eras, taste changes, charts, insights and listening clock. **Library** has artist, album and song rankings. **Discover** helps you find a record to revisit or try next.
 
 ## Bring your listening
 
-1. **[Open Sleeve](https://liner-c7u.pages.dev/#/start).** Enter an existing Last.fm username, or choose your Spotify history ZIP.
-2. **Let your record come together.** Import progress, artist checks, listening notes and recommendations have separate statuses. Saved checkpoints help an interrupted setup continue; you can explore before optional checks finish.
-3. **Follow what interests you.** Open an artist, compare a period, revisit a record or save something to try next. Your imported record stays in this browser for your next visit.
+1. **For saved music**, export Liked Songs, a playlist or saved albums with [Exportify](https://exportify.app/). Choose **Get started → Spotify saved music** and open the CSV. Explore additions by year, search tracks and filter by artist.
+2. **For plays**, choose **Spotify listening history** and open the ZIP or JSON files from Spotify. Sleeve builds listening charts, monthly histories and comparisons from those plays.
+3. **To return**, open your saved music or listening history from the home page in the same browser.
 
 A new Last.fm account starts tracking future plays; it cannot retrieve earlier Spotify listening. A Spotify export is optional, and Sleeve reads its ZIP **inside your browser**. Direct Spotify is an advanced connection requiring your own developer app—it is not the main setup path. [Data source details](docs/DATA_ACCESS_DECISION.md).
 
@@ -61,11 +69,16 @@ The frontend, analysis, recommendation engine, AI prompts and validators, Pages 
 
 ## Run it yourself
 
-Use **Node.js 22 or 24**:
+Use **Node.js 22 or 24**. To get the default release branch:
 
 ```sh
 git clone https://github.com/owenawsong/liner.git
 cd liner
+```
+
+From the checkout you want to preview, run:
+
+```sh
 npm ci
 npm run preview
 ```

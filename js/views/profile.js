@@ -1,9 +1,10 @@
 import { $, $$, esc, avatar, sleeve, trackSleeve, num, monthYear, longMonth, fullDate, ago, icon, eq, toast, store, idb } from '../ui.js';
-import { SOURCES, state, view, onLeave, go, rerender, hrefFor, profiles, getArchive, setArchive, clearArchive, prepareAnalysis, setMinMs } from '../core.js';
+import { SOURCES, state, view, onLeave, go, rerender, hrefFor, profiles, getArchive, updateArchive, hasArchive, clearArchive, prepareAnalysis, setMinMs } from '../core.js';
 import { topIn, monthDetail, monthStory, lowerBound } from '../analysis.js';
-import { health, healthLine, trackRows, rankList, statStrip, timeline, bindTimeline, heatmap, heatLegend, hoursChart, daysChart, insightCard, dropzone, bindDrops, sourceBadge } from '../components.js';
+import { health, healthLine, trackRows, rankList, statStrip, timeline, bindTimeline, insightCard, dropzone, bindDrops, sourceBadge } from '../components.js';
+import { clockPage, bindClock } from '../listening-clock.js';
 import { handleFiles, keepSpotifyPlays } from '../actions.js';
-import { autoSync, startSync, cancelSync, cancelAllSync, watchSync, syncStatus } from '../sync.js';
+import { autoSync, startSync, cancelSync, cancelAllSync, watchSync } from '../sync.js';
 import { linker, artistPage, songPage, yearPage, bindYear, onThisDay, mountSearch, genres, genresHTML } from './detail.js';
 import { hydrate, art, cachedArtist, artistInfo, clearMetadata } from '../meta.js';
 import { palette, paint } from '../color.js';
@@ -13,17 +14,20 @@ import { evolutionView } from './evolution.js';
 import { patternsView } from './patterns.js';
 import { discoverView } from './discover.js';
 import { evolution } from '../evolution.js';
-import { demoRecent, DEMO_USER } from '../sources/demo.js';
+import { pairedRecord, underplayedAlbum } from '../underplayed.js';
+import { revisitRecord } from '../discovery.js';
 import * as lastfm from '../sources/lastfm.js';
 import * as spotify from '../sources/spotify.js';
 import { preparedProfile, startPreparation, watchPreparation, preparationStatus } from '../preparation.js';
 import { recordEvidence, selectFindings } from '../dossier.js';
 import { getTaste } from '../taste.js';
+import { artIdentity } from '../release-art.js';
 import { savedStartingRecords } from '../recommendations.js';
 import { exclusionPanelHTML, bindExclusions, bindDetailExclusions } from './filters.js';
 import { audioPanelHTML, bindAudioPanel, cancelAllAudioAudits } from './audio.js';
 import { profileNavHTML } from '../profile-nav.js';
-import { historySetupState, preparationSetupState } from '../setup-presentation.js';
+import { renderHistory, renderAlbum, bindHistory, albumHref } from './history.js';
+import { preparationSetupState } from '../setup-presentation.js';
 
 const TABS = [['overview', 'Overview'], ['discover', 'Discover'], ['top', 'Top'], ['timeline', 'Timeline'], ['evolution', 'Evolution'], ['patterns', 'Deep dive'], ['insights', 'Insights'], ['clock', 'Clock'], ['data', 'Data']];
 const LABEL = { lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', spotify: 'Spotify', file: 'Spotify export', demo: 'Demo' };
@@ -33,14 +37,12 @@ let overviewPick = -1;
 // Cache the live profile between tab switches so switching tabs is instant.
 let live = { pid: null, p: null, at: 0 };
 
-const DETAIL = { artist: 'top', song: 'top', year: 'timeline' };
+const DETAIL = { artist: 'top', song: 'top', year: 'year', history: 'history', album: 'top' };
 
 export async function renderProfile({ pid, source, name, tab = 'overview', args = [] }) {
-  if (!TABS.some(([t]) => t === tab) && !DETAIL[tab]) tab = 'overview';
+  if (!TABS.some(([t]) => t === tab) && !Object.hasOwn(DETAIL, tab)) tab = 'overview';
   state.pid = pid;
   onLeave(() => { state.pid = null; });
-  if (source === 'spotify' && !spotify.isConnected()) return go('#/connect/spotify');
-
   const ctrl = new AbortController();
   onLeave(() => ctrl.abort());
   const fresh = live.pid === pid && Date.now() - live.at < 60000;
@@ -53,16 +55,15 @@ export async function renderProfile({ pid, source, name, tab = 'overview', args 
     if (!fresh && (archive.export?.rows?.length || archive.live?.rows?.length)) await new Promise((resolve) => setTimeout(resolve, 0));
     if (ctrl.signal.aborted) return;
     A = await prepareAnalysis(pid, archive, ctrl.signal);
-    if (fresh) p = live.p;
-    else if (source === 'demo') p = demoProfile(A);
-    else if (source === 'file') p = fileProfile(archive);
-    else p = await SOURCES[source].profile(name, ctrl.signal);
+    if (ctrl.signal.aborted) return;
+    if (source === 'spotify' && !hasArchive(archive) && !spotify.isConnected()) return go('#/connect/spotify');
+    p = fresh ? live.p : await initialProfile({ pid, name, source, A, archive, signal: ctrl.signal });
   } catch (e) {
     if (e.name === 'AbortError') return;
     return renderError(e, source, name);
   }
   if (ctrl.signal.aborted) return;
-  live = { pid, p, at: fresh ? live.at : Date.now() };
+  if (!p.saved) live = { pid, p, at: fresh ? live.at : Date.now() };
   if (source === 'spotify' && p.recentRows) {
     await keepSpotifyPlays(p.recentRows);
     archive = await getArchive(pid);
@@ -71,43 +72,112 @@ export async function renderProfile({ pid, source, name, tab = 'overview', args 
   if (source !== 'demo') profiles.remember({ pid, source, display: p.user.display, image: p.user.image });
 
   const ctx = { pid, source, name, tab, args, p, archive, A, L: linker(pid, A), signal: ctrl.signal };
-  const preparingFirstRecord = source === 'lastfm' && !A && !archive.live?.synced &&
-    !p.simulated && !p.hidden && p.user.playcount > 0 && store.get(`liner.setup.preview:${pid}`) !== '1';
-  if (preparingFirstRecord) {
-    firstRecordSetup(ctx);
-    autoSync(ctx);
-    return;
-  }
   ctx.prepared = A ? await preparedProfile(pid,A) : null;
   if (ctrl.signal.aborted) return;
-  if (A && !ctx.prepared) {
-    startPreparation(ctx);
-    if (source !== 'demo' && store.get(`liner.prepared.once:${pid}`) !== '1' && store.get(`liner.setup.preview:${pid}`) !== '1') {
-      preparationSetup(ctx);
-      return;
-    }
-  }
-  const current = DETAIL[tab] || tab;
+  if (A && !ctx.prepared) startPreparation(ctx);
+  const current = tab === 'album' && args[2] ? 'history' : DETAIL[tab] || tab;
+  const detailView = ['album','artist','song','year'].includes(tab) || (tab === 'history' && args.length > 0);
   view().innerHTML = `
-    <div class="wrap">${header(ctx)}</div>
-    ${profileNavHTML(pid,current)}
+    ${detailView ? `<div class="wrap record-context"><a href="${hrefFor(pid)}">${esc(p.user.display)}</a></div>` : `<div class="wrap">${header(ctx)}</div>`}
+    ${profileNavHTML(pid,current,!detailView)}
+    ${p.saved ? '<div class="wrap" id="profile-freshness" role="status"></div>' : ''}
     <div class="wrap" id="sync-banner" aria-live="polite"></div>
-    <div class="wrap fade-in" id="tab"></div>`;
-  ({ overview, discover: discoverTab, top, timeline: timelineTab, evolution: evolutionTab, patterns: patternsTab, insights: insightsTab, clock, data, artist: detail, song: detail, year: detail })[tab](ctx);
+    <div class="wrap fade-in" id="tab" data-view="${esc(tab)}"></div>`;
+  ({ overview, discover: discoverTab, top, history: historyTab, album: albumTab, timeline: timelineTab, evolution: evolutionTab, patterns: patternsTab, insights: insightsTab, clock, data, artist: detail, song: detail, year: detail })[tab](ctx);
   bindSyncBanner(ctx);
-  autoSync(ctx);
+  if (!p.saved) autoSync(ctx);
+  const toolsButton = $('#record-tools-button');
+  if (toolsButton) {
+    const utility = $('#record-tools');
+    const show = open => {
+      utility.toggleAttribute('data-open',open);
+      toolsButton.setAttribute('aria-expanded',String(open));
+    };
+    toolsButton.addEventListener('click',()=>show(!utility.hasAttribute('data-open')));
+    document.addEventListener('keydown', event => {
+      if (!toolsButton.offsetWidth) return;
+      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.target.closest?.('input,textarea,select,[contenteditable="true"]') && $('#search:not([hidden])')) show(true);
+      if (event.key === 'Escape' && utility.contains(event.target)) {
+        show(false);
+        toolsButton.focus();
+      }
+    },{signal:ctrl.signal});
+  }
   mountSearch($('#search'), A, ctx.L);
   paintHeader(ctx);
-  if (source !== 'file') startPolling(ctx);
+  if (p.saved) refreshSaved(ctx);
+  else if (source !== 'file') startPolling(ctx);
 }
 
 /* ---------- Profile sources ---------- */
+export function initialProfile({ pid, name, source, A, archive, signal }) {
+  if (source === 'demo') return demoProfile(A);
+  if (source === 'file') return fileProfile(archive);
+  if (hasArchive(archive) && (source === 'lastfm' || (source === 'spotify' && !spotify.isConnected()))) {
+    return savedListeningProfile(name, A, profiles.list().find(entry => entry.pid === pid), source);
+  }
+  return SOURCES[source].profile(name, signal);
+}
+
+function savedListeningProfile(name, A, saved, source) {
+  const rows = A?.rows || [];
+  const recent = rows.slice(-20).reverse().map(r => ({ name: r.track, artist: r.artist, album: r.album, t: r.t }));
+  return { source, saved: true, recent,
+    user: { name, display: saved?.display || name || 'Spotify', image: saved?.image || '', playcount: rows.length, since: A?.from || 0 },
+    today: rows.length - lowerBound(rows, new Date().setHours(0, 0, 0, 0)),
+    week: rows.length - lowerBound(rows, Date.now() - 7 * DAY),
+  };
+}
+
+async function refreshSaved(ctx) {
+  const status = $('#profile-freshness');
+  const latest = ctx.archive.live?.synced || ctx.archive.export?.added;
+  const stamp = latest ? `Saved on ${fullDate(latest)}.` : 'Showing your saved listening.';
+  const detail = document.createElement('p');
+  detail.className = 'profile-demo-note';
+  status.append(detail);
+  if (ctx.source === 'spotify') {
+    detail.textContent = `${stamp} Reconnect Spotify in Settings for new plays.`;
+    return;
+  }
+  detail.textContent = `${stamp} Checking Last.fm…`;
+  try {
+    const p = await SOURCES.lastfm.profile(ctx.name, ctx.signal);
+    if (ctx.signal.aborted) return;
+    ctx.p = p;
+    live = { pid: ctx.pid, p, at: Date.now() };
+    profiles.remember({ pid: ctx.pid, source: ctx.source, display: p.user.display, image: p.user.image });
+    const recent = $('#recent'), now = $('#now'), badge = $('#pill');
+    if (recent) { recent.innerHTML = trackRows(p.recent, 10, ctx.L?.track); hydrate(recent); }
+    if (now) { now.innerHTML = nowHTML(p); hydrate(now); }
+    if (badge) badge.innerHTML = pill(p);
+    const label = $('#recent-period');
+    if (label) label.textContent = 'Live';
+    detail.textContent = p.hidden ? `${stamp} Recent listening is private on Last.fm.` : stamp;
+    autoSync(ctx);
+    startPolling(ctx);
+  } catch (error) {
+    if (ctx.signal.aborted) return;
+    if (error.code === 33) {
+      detail.innerHTML = `${esc(stamp)} Last.fm requires Pro for this installation’s API key owner. Your saved plays are available. New plays and Last.fm catalogue details are paused. <a href="${esc(hrefFor(ctx.pid, 'data'))}">Add a Spotify history file</a> or <a href="#/settings">change the Last.fm key</a>.`;
+      return;
+    }
+    detail.textContent = `${stamp} Last.fm is unavailable. `;
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'link';
+    retry.textContent = 'Check again';
+    retry.onclick = () => { status.replaceChildren(); refreshSaved(ctx); };
+    detail.append(retry);
+  }
+}
 function demoProfile(A) {
   const now = Date.now();
   const rows=A?.rows||[];
   const today = rows.length - lowerBound(rows, new Date().setHours(0, 0, 0, 0));
   const week = rows.length - lowerBound(rows, now - 7 * DAY);
-  return { source: 'demo', simulated: false, user: { ...DEMO_USER, playcount: A?.plays||0 }, recent: demoRecent(20), today, week };
+  const recent = rows.slice(-20).reverse().map(r => ({name:r.track, artist:r.artist, album:r.album, t:r.t}));
+  return { source:'demo', simulated:false, user:{name:'sample', display:'Sample library', image:'', since:A?.from, playcount:rows.length}, recent, today, week };
 }
 function fileProfile(archive) {
   const ex = archive.export;
@@ -138,17 +208,18 @@ function header({ p, A, source, pid }) {
   if (total) bits.push(`<span>${num(total)} plays</span>`);
   const since = A?.from || u.since;
   if (since) bits.push(`<span>${new Date(since).getFullYear()}${A && new Date(A.to).getFullYear() !== new Date(since).getFullYear() ? `—${new Date(A.to).getFullYear()}` : ''}</span>`);
-  bits.push(sourceBadge(p));
+  if (source !== 'demo') bits.push(sourceBadge(p));
   return `<header class="phead profile-identity" id="phead">
-    ${avatar(u.display, store.get(`liner.avatar:${pid}`) || u.image, 40)}
+    ${source === 'demo' ? '' : avatar(u.display, store.get(`liner.avatar:${pid}`) || u.image, 40)}
     <div class="phead__body"><h1>${esc(u.display)}</h1><div class="phead__meta">${bits.join('')}</div></div>
-    <div class="phead__side"><span id="pill">${pill(p)}</span>${source === 'lastfm' || source === 'listenbrainz' ? `<a class="btn btn--line btn--sm" href="#/compare/${source}/${encodeURIComponent(p.user.name)}">Compare</a>` : ''}${A ? '<div id="search"></div>' : ''}</div>
+    <button id="record-tools-button" class="record-tools-button" aria-expanded="false" aria-controls="record-tools" type="button">Tools</button>
+    <div class="phead__side" id="record-tools"><a class="record-data-link" href="${hrefFor(pid, 'data')}">Data settings</a><span id="pill">${pill(p)}</span>${source === 'lastfm' || source === 'listenbrainz' ? `<a class="btn btn--line btn--sm" href="#/compare/${source}/${encodeURIComponent(p.user.name)}">Compare</a>` : ''}${A ? '<div id="search"></div>' : ''}</div>
   </header>`;
 }
 const pill = (p) => (p.recent?.[0]?.nowPlaying ? `<span class="chip chip--good"><span class="dot dot--live"></span>Listening now</span>` : '');
 
 function banner({ p, source }) {
-  if (source === 'demo') return `<div class="profile-demo-note"><span>Demo record · example listening history</span><a href="#/start">Make it yours ↗</a></div>`;
+  if (source === 'demo') return '';
   if (p.simulated) return `<div class="banner banner--warn"><span>Last.fm is in simulated mode, so these numbers are made up. Add a free API key in Settings for ${esc(p.user.name)}'s real stats.</span><button type="button" class="link" data-settings>Open Settings</button></div>`;
   if (p.hidden) return `<div class="banner banner--warn"><span>This profile hides its recent listening, so live stats are off. Turn off "Hide recent listening" in <a href="https://www.last.fm/settings/privacy" target="_blank" rel="noopener">Last.fm privacy settings</a>.</span></div>`;
   return '';
@@ -157,68 +228,106 @@ function banner({ p, source }) {
 /* ---------- Overview ---------- */
 export function overviewHTML(ctx) {
   const { p, A, pid, source } = ctx;
-  const liveSource = source !== 'file';
+  const liveSource = source !== 'file' && source !== 'demo';
   const parts = [];
   if (A && !ctx.preview) {
-    parts.push(overviewOpening(ctx));
-    parts.push(`<div class="overview-live c-12">${liveSource ? `<section class="panel" id="now">${nowHTML(p)}</section><section class="panel">${countsHTML(p,A)}</section>` : ''}</div>`);
+    parts.push(`<div class="overview-guide c-12">${rotationHTML(ctx)}</div>`);
   } else if (liveSource) {
     parts.push(`<section class="panel c-7" id="now">${nowHTML(p)}</section>`);
     parts.push(`<section class="panel c-5">${countsHTML(p, A)}</section>`);
   }
+  const topLabel = p.saved || source === 'demo' ? 'Last 7 recorded days' : source === 'file' ? 'All time' : source === 'spotify' ? 'Last 4 weeks' : 'Last 7 days';
+  if (A && !ctx.preview) parts.push(overviewOpening(ctx), listeningPaths(ctx));
+  parts.push(`<section class="panel c-5"><div class="panel__head"><h2>Top 10 artists</h2><span class="label" id="top-label">${topLabel}</span></div><div id="top-artists">${ctx.topArtists ? rankList(ctx.topArtists.slice(0, 10), { link: ctx.L?.rank }) : loadingRows()}</div></section>`);
+  if (liveSource) parts.push(`<section class="panel c-7"><div class="panel__head"><h2>Latest 10 songs</h2><span class="label" id="recent-period">${p.saved ? 'Saved plays' : source === 'listenbrainz' ? 'Updates every few minutes' : 'Live'}</span></div><div id="recent">${trackRows(p.recent, 10, ctx.L?.track)}</div></section>`);
+  else parts.push(`<section class="panel c-7"><div class="panel__head"><h2>Latest 10 songs</h2><span class="label">Saved plays</span></div>${trackRows((A?.rows || []).slice(-10).reverse().map(r => ({...r,name:r.track})),10,ctx.L?.track)}</section>`);
+  if (A && !ctx.preview) {
+    if (liveSource) parts.push(`<div class="overview-live c-12"><section class="panel" id="now">${nowHTML(p)}</section><section class="panel">${countsHTML(p,A)}</section></div>`);
+  }
   if (A) {
     parts.push(`<div class="c-12">${statStrip(A)}</div>`);
     if(!ctx.preview)parts.push(notesPanel(A,source==='demo'));
-    parts.push(`<section class="panel c-12"><div class="panel__head"><h2>Month by month</h2><a class="link link--quiet" href="${hrefFor(pid, 'timeline')}">Open the timeline ${icon.arrow}</a></div>${timeline(A, { height: 140, fit: true })}</section>`);
+    parts.push(`<section class="panel c-12"><div class="panel__head"><h2>Month by month</h2><a class="link link--quiet" href="${hrefFor(pid, 'history')}">Browse history ${icon.arrow}</a></div>${timeline(A, { height: 140, fit: true })}</section>`);
   } else if (!ctx.preview) {
     parts.push(ctx.archive?.export?.rows?.length||ctx.archive?.live?.rows?.length ? `<section class="panel c-12"><h2>No plays match your counting settings</h2><p class="muted" style="margin-top:10px">Your original history is saved. Restore excluded listening or change the minimum play length to include it in your statistics.</p><a class="link" href="${hrefFor(pid,'data')}" style="margin-top:16px">Review counting settings ↗</a></section>` : source === 'lastfm' && !p.user.playcount ? firstPlayCTA() : importCTA(ctx));
   }
-  const topLabel = source === 'file' ? 'All time' : source === 'spotify' ? 'Last 4 weeks' : 'Last 7 days';
-  parts.push(`<section class="panel c-5"><div class="panel__head"><h2>Top 10 artists</h2><span class="label" id="top-label">${topLabel}</span></div><div id="top-artists">${ctx.topArtists ? rankList(ctx.topArtists.slice(0, 10), { link: ctx.L?.rank }) : loadingRows()}</div></section>`);
-  if (liveSource) parts.push(`<section class="panel c-7"><div class="panel__head"><h2>Latest 10 songs</h2><span class="label">${source === 'listenbrainz' ? 'Updates every few minutes' : 'Live'}</span></div><div id="recent">${trackRows(p.recent, 10, ctx.L?.track)}</div></section>`);
-  else parts.push(`<section class="panel c-7"><div class="panel__head"><h2>Top songs</h2><span class="label">All time</span></div>${rankList(A?topIn(A, 'tracks', -Infinity, Infinity, 8):[], { kind: 'tracks', link: ctx.L?.rank })}</section>`);
-  if (source === 'spotify') parts.push(`<section class="panel c-12" id="watch">${watchHTML()}</section>`);
+  if (source === 'spotify' && !p.saved) parts.push(`<section class="panel c-12" id="watch">${watchHTML()}</section>`);
   if (A && ctx.L?.song) parts.push(onThisDay(A, ctx.L));
   if(A&&!ctx.preview)parts.push(`<details class="overview-deeper c-12"><summary>Your listening eras <span>＋</span></summary><div class="grid">${storyPanel(ctx)}</div></details>`);
   if (A?.insights.length) {
-    parts.push(`<details class="overview-deeper c-12"><summary>More details from your listening <span>＋</span></summary><a class="link link--quiet" href="${hrefFor(pid, 'insights')}">Explore all ${A.insights.length} findings ${icon.arrow}</a>
+    parts.push(`<details class="overview-deeper c-12"><summary>More listening stats <span>＋</span></summary><a class="link link--quiet" href="${hrefFor(pid, 'insights')}">Explore all ${A.insights.length} findings ${icon.arrow}</a>
       <div class="insights">${A.insights.slice(0, 3).map((x) => insightCard(x, false)).join('')}</div></details>`);
   }
   return `${ctx.preview ? '' : banner(ctx)}<div class="grid overview-page">${parts.join('')}</div>`;
 }
 
-function rotationHTML(ctx) {
-  const {A,L}=ctx, end=A.to+1, from=Math.max(A.from,end-30*DAY);
-  const artists=topIn(A,'artists',from,end,3), albums=topIn(A,'albums',from,end,3),total=A.rows.length-lowerBound(A.rows,from);
-  const leader=artists[0],picks=albums.length?albums:artists.map(a=>({...a,artist:a.name,artistOnly:true}));
-  const shortHistory=end-A.from<30*DAY;
-  const hasChange=recordEvidence(A).some(entry=>entry.id==='shift');
-  return `<section class="guide-hero" aria-labelledby="guide-title"><div class="guide-hero__copy"><span class="guide-eyebrow">${shortHistory?'Your first chapter':'Your listening, lately'}</span>
-    <h2 id="guide-title">${leader?`${leader.plays>1?'You keep coming back to':'In your mix:'}<br><a href="${L.artist(leader.name)}">${esc(leader.name)}.</a>`:'Your music starts here.'}</h2>
-    <p>${leader?`<b>${num(leader.plays)} of your ${num(total)} plays</b> ${shortHistory?'in this saved history':'in the latest 30 days of your saved history'} were ${esc(leader.name)}${leader.name.endsWith('s')?'’':'’s'}. ${artists[1]?`${esc(artists[1].name)}${artists[2]?` and ${esc(artists[2].name)}`:''} also ${artists[2]?'feature':'features'} in your top three.`:''}`:'As your listening grows, this page will show what you return to and what is changing.'}</p>
-    <div class="guide-hero__actions"><button class="btn btn--ink btn--sm" type="button" data-guide-jump="overview-change">${hasChange?'See what changed':'Explore your listening'} <span>↓</span></button><a class="link" href="${hrefFor(ctx.pid,'discover')}">Find your next record ↗</a></div>
-    <details class="guide-method"><summary>${monthYear(from)} listening · how this is counted</summary><p>${fullDate(from)} through ${fullDate(A.to)}. Every counted play has equal weight. These are your latest saved days, which may end before today; earlier history can be missing.</p><a href="${hrefFor(ctx.pid,'data')}">Manage your listening data ↗</a></details></div>
-    <div class="guide-records"><div class="guide-records__head"><span>${albums.length?'Records in your rotation':'In your rotation'}</span><a href="${hrefFor(ctx.pid,'top')}">See your top music ↗</a></div><div class="guide-records__rail">${picks.map(a=>`<a class="guide-record" href="${L.artist(a.artist)}">${sleeve(a.name,a.artist,{size:170,kind:a.artistOnly?'artist':'album',round:!!a.artistOnly})}<span><b>${esc(a.name)}</b><small>${a.artistOnly?`${num(a.plays)} plays`:`${esc(a.artist)} · ${num(a.plays)} plays`}</small></span></a>`).join('')}</div></div></section>`;
+export function rotationHTML(ctx) {
+  const { A, L, pid } = ctx;
+  const end = A.to + 1;
+  const from = Math.max(A.from, end - 30 * DAY);
+  const albums = topIn(A, 'albums', from, end, 4);
+  const leader = albums[0] || topIn(A, 'artists', from, end, 1)[0];
+  if (!leader) return '';
+  const isAlbum = albums.length > 0;
+  const artist = isAlbum ? leader.artist : leader.name;
+  const url = isAlbum ? albumHref(pid, artist, leader.name) : L.artist(artist);
+  const tracks = new Map();
+  for (let i = lowerBound(A.rows, from); i < A.rows.length; i++) {
+    const row = A.rows[i];
+    if (row.artist === artist && (!isAlbum || row.album === leader.name)) {
+      tracks.set(row.track, (tracks.get(row.track) || 0) + 1);
+    }
+  }
+  const favorites = [...tracks].sort((a,b) => b[1] - a[1]).slice(0,3);
+  const date = new Intl.DateTimeFormat('en', { year:'numeric', month:'short', day:'numeric' });
+  const dates = date.formatRange(new Date(from), new Date(A.to));
+  const other = albums.slice(1);
+  return `<section class="rotation-feature" aria-labelledby="rotation-title">
+    <header class="rotation-heading"><h2 id="rotation-title">In rotation</h2><span>${esc(dates)}</span></header>
+    <div class="rotation-layout">
+      <a class="rotation-cover" aria-label="${esc(leader.name)}" href="${url}">${sleeve(leader.name,artist,{kind:isAlbum?'album':'artist',size:400,priority:true})}</a>
+      <div class="rotation-credit"><p class="rotation-count">Most-played ${isAlbum?'album':'artist'} · ${num(leader.plays)} ${leader.plays===1?'play':'plays'}</p>
+        <h3><a href="${url}">${esc(leader.name)}</a></h3>
+        ${isAlbum ? `<a class="rotation-by" href="${L.artist(artist)}">${esc(artist)}</a>` : ''}
+        <a class="rotation-open" href="${url}">Explore ${isAlbum?'album':'artist'} <span aria-hidden="true">→</span></a>
+      </div>
+      ${favorites.length ? `<div class="rotation-songs"><h4>Most-played tracks</h4><ol class="rotation-cuts">${favorites.map(([name, plays]) => `<li><a href="${L.song(name,artist)}">${esc(name)}</a><small>${num(plays)}×</small></li>`).join('')}</ol></div>` : ''}
+    </div>
+    ${other.length ? `<aside class="rotation-others"><header><h3>Also on repeat</h3><a class="rotation-all" href="${hrefFor(pid,'top/albums')}">All albums →</a></header><ol>${other.map(album=>`<li><a href="${albumHref(pid,album.artist,album.name)}">${sleeve(album.name,album.artist,{kind:'album',size:88})}<span><b>${esc(album.name)}</b><small>${esc(album.artist)}</small></span></a></li>`).join('')}</ol></aside>` : ''}
+    </section>`;
+}
+
+function listeningPaths({A,pid}) {
+  const peak = A.months.reduce((best,m) => m.n > best.n ? m : best, A.months[0]);
+  const links = [
+    ['history', 'By month', peak ? `${longMonth(peak.start)} was your busiest` : 'Browse your recorded dates'],
+    ['timeline', 'Listening eras', 'See which artists defined each stretch'],
+    ['evolution', 'Taste changes', 'Compare artists across two periods'],
+    ['patterns', 'Charts & sound', 'Explore genres, repeats and audio data'],
+    ['insights', 'Listening insights', 'Read the findings behind your numbers'],
+    ['clock', 'Listening clock', 'Find your busiest hours and weekdays'],
+  ];
+  return `<section class="record-paths c-12" aria-labelledby="record-paths-title"><h2 id="record-paths-title">Explore your history</h2><div>${links.map(([route,title,hint])=>`<a href="${hrefFor(pid,route)}"><b>${title}</b><span aria-hidden="true">↗</span><small>${esc(hint)}</small></a>`).join('')}</div></section>`;
 }
 
 export function shiftHTML(ctx) {
   const E=evolution(ctx.A,ctx.A.to+1),supported=E.total>=30&&E.previous>=30&&ctx.A.to-ctx.A.from>=178*DAY;
   if(!supported){
     const recent=topIn(ctx.A,'artists',E.from,E.now+1,3);
-    return `<section class="guide-change" id="overview-change"><div class="opening-caption"><span>Your listening is taking shape</span><a href="${hrefFor(ctx.pid,'top')}">Your top music ↗</a></div><h2 tabindex="-1">Getting to know your music.</h2><p>These are the artists you have played most in your latest saved listening. A longer history will show what is changing.</p><ol class="guide-recent-artists">${recent.map(a=>`<li><a href="${ctx.L.artist(a.name)}">${sleeve(a.name,a.name,{size:32,kind:'artist',round:true})}<b>${esc(a.name)}</b><span>${num(a.plays)} plays</span></a></li>`).join('')}</ol><details class="guide-method"><summary>When does a comparison become available?</summary><p>We need history covering two 90-day periods, with at least 30 counted plays in each. A missing earlier period is not counted as zero listening.</p></details></section>`;
+    return `<section class="guide-change" id="overview-change"><div class="opening-caption"><span>Recent artists</span><a href="${hrefFor(ctx.pid,'top')}">Your top music ↗</a></div><h2 tabindex="-1">Most played recently</h2><p>Recorded plays in the latest period.</p><ol class="guide-recent-artists">${recent.map(a=>`<li><a href="${ctx.L.artist(a.name)}">${sleeve(a.name,a.name,{size:32,kind:'artist',round:true})}<b>${esc(a.name)}</b><span>${num(a.plays)} plays</span></a></li>`).join('')}</ol><details class="guide-method"><summary>When does a comparison become available?</summary><p>We need history covering two 90-day periods, with at least 30 counted plays in each. A missing earlier period is not counted as zero listening.</p></details></section>`;
   }
   const rows=E.rising.slice(0,3),lead=rows[0];
-  if(!lead)return `<section class="guide-change" id="overview-change"><div class="opening-caption"><span>Your listening over time</span><a href="${hrefFor(ctx.pid,'evolution')}">Compare the periods ↗</a></div><h2 tabindex="-1">No clear rise stands out.</h2><p>No artist with at least five plays increased their listening share across these two 90-day periods.</p><span class="change-snapshot__basis">${num(E.previous)} total plays before, ${num(E.total)} lately · ending ${fullDate(ctx.A.to)}</span></section>`;
+  if(!lead)return `<section class="guide-change" id="overview-change"><div class="opening-caption"><span>Your listening over time</span><a href="${hrefFor(ctx.pid,'evolution')}">Compare the periods ↗</a></div><h2 tabindex="-1">Artist shares held steady</h2><p>No artist with at least five plays increased their listening share across these two 90-day periods.</p><span class="change-snapshot__basis">${num(E.previous)} total plays before, ${num(E.total)} lately · ending ${fullDate(ctx.A.to)}</span></section>`;
   const max=Math.max(.01,...rows.flatMap(r=>[r.share,r.priorShare]));
-  return `<section class="guide-change" id="overview-change"><div class="opening-caption"><span>One thing that changed</span><a href="${hrefFor(ctx.pid,'evolution')}">Your taste over time ↗</a></div><div class="guide-change__title">${lead?sleeve(lead.name,lead.name,{size:44,kind:'artist',round:true}):''}<h2 tabindex="-1">${lead?`${esc(lead.name)} moved into focus.`:'Your next chapter is taking shape.'}</h2></div>
-    ${lead?`<p>You gave them a bigger place in your listening.</p><div class="change-snapshot" aria-label="${esc(lead.name)} share and plays across two equal 90-day periods"><div><span>Previous 90 days</span><b>${(lead.priorShare*100).toFixed(1)}<small>%</small></b><i><em style="width:${lead.priorShare*100}%"></em></i><strong>${num(lead.before)} plays</strong></div><span class="change-snapshot__arrow" aria-hidden="true">→</span><div><span>Latest 90 days</span><b>${(lead.share*100).toFixed(1)}<small>%</small></b><i><em style="width:${lead.share*100}%"></em></i><strong>${num(lead.plays)} plays</strong></div></div><span class="change-snapshot__basis">Share of all your listening in each period</span>
+  return `<section class="guide-change" id="overview-change"><div class="opening-caption"><span>Listening share</span><a href="${hrefFor(ctx.pid,'evolution')}">Your taste over time ↗</a></div><div class="guide-change__title">${lead?sleeve(lead.name,lead.name,{size:44,kind:'artist',round:true}):''}<h2 tabindex="-1">${lead?`${esc(lead.name)}`:'Your next chapter is taking shape.'}</h2></div>
+    ${lead?`<p>A larger share of your plays went to this artist.</p><div class="change-snapshot" aria-label="${esc(lead.name)} share and plays across two equal 90-day periods"><div><span>Previous 90 days</span><b>${(lead.priorShare*100).toFixed(1)}<small>%</small></b><i><em style="width:${lead.priorShare*100}%"></em></i><strong>${num(lead.before)} plays</strong></div><span class="change-snapshot__arrow" aria-hidden="true">→</span><div><span>Latest 90 days</span><b>${(lead.share*100).toFixed(1)}<small>%</small></b><i><em style="width:${lead.share*100}%"></em></i><strong>${num(lead.plays)} plays</strong></div></div><span class="change-snapshot__basis">Share of all your listening in each period</span>
       <details class="guide-change__more"><summary>The comparison & other rising artists <span>＋</span></summary><p>Two equal 90-day periods ending ${fullDate(ctx.A.to)}: ${num(E.previous)} total plays before, ${num(E.total)} lately. Percentages account for how much you listened in each period.</p><div class="shift-legend"><span><i></i>Previous 90 days</span><span><i></i>Latest 90 days</span></div><div class="shift-artists">${rows.map(r=>`<a class="shift-artist" href="${ctx.L.artist(r.name)}">${sleeve(r.name,r.name,{size:32,kind:'artist',round:true})}<div><b>${esc(r.name)}</b><span><i style="width:${r.priorShare/max*100}%"></i><small>${(r.priorShare*100).toFixed(1)}%</small></span><span><i style="width:${r.share/max*100}%"></i><small>${(r.share*100).toFixed(1)}%</small></span></div></a>`).join('')}</div></details>`:'<p>Keep listening to build two comparable periods. Changes use the plays you have saved, rather than guessed moods.</p>'}</section>`;
 }
 
 function overviewOpening(ctx) {
   const E=evolution(ctx.A,ctx.A.to+1);
   const interesting=selectFindings(recordEvidence(ctx.A),{limit:1,excludeArtists:E.rising.slice(0,3).map(a=>a.name),excludeFamilies:['personal-change']})[0];
-  return `<div class="overview-guide c-12">${rotationHTML(ctx)}<div class="guide-next">${shiftHTML(ctx)}<section class="opening-pick" id="overview-pick"><div class="opening-caption"><span>Your next listen</span></div><p class="faint">Your listening selection is being prepared.</p><a href="${hrefFor(ctx.pid,'discover')}">Browse Discover ↗</a></section></div>${interesting?`<details class="guide-closer"><summary><span>Elsewhere in your listening</span><b>${esc(interesting.title.replace('supported years','years of listening'))}</b><i>＋</i></summary>${findingHTML(ctx,interesting,{compact:true})}</details>`:''}</div>`;
+  return `<div class="overview-guide c-12"><div class="guide-next">${shiftHTML(ctx)}<section class="opening-pick" id="overview-pick"><div class="opening-caption"><span>Your next listen</span></div><p class="faint">Loading your pick…</p><a href="${hrefFor(ctx.pid,'discover')}">Browse Discover ↗</a></section></div>${interesting?`<details class="guide-closer"><summary><span>Another finding</span><b>${esc(interesting.title.replace('supported years','years of listening'))}</b><i>＋</i></summary>${findingHTML(ctx,interesting,{compact:true})}</details>`:''}</div>`;
 }
 
 async function bindStartingRecord(ctx) {
@@ -227,25 +336,27 @@ async function bindStartingRecord(ctx) {
     const taste=await getTaste(ctx.pid),edition=Number(store.get(`liner.discover.edition:${ctx.pid}`)||0);
     const starts=await savedStartingRecords(ctx.pid,ctx.A,taste,edition);
     if(!root.isConnected||ctx.signal?.aborted)return;
-    const start=starts?.current||starts?.explore||starts?.revisit;
-    if(!start){root.innerHTML=`<div class="opening-caption"><span>WHAT TO PLAY NEXT</span></div><h3>${ctx.prepared?'Find your next record':'Your selection is being prepared'}</h3><p>Follow the music you have been returning to, or revisit an older favorite.</p><a href="${hrefFor(ctx.pid,'discover')}">Open Discover ↗</a>`;return;}
+    const start=starts?.current || starts?.explore || starts?.revisit || revisitRecord(ctx.A,taste) || underplayedAlbum(ctx.A,taste,edition) || pairedRecord(ctx.A,taste,edition);
+    if(!start){root.innerHTML=`<div class="opening-caption"><span>WHAT TO PLAY NEXT</span></div><h3>No pick yet</h3><p>Try another selection in Discover.</p><a href="${hrefFor(ctx.pid,'discover')}">Open Discover ↗</a>`;return;}
     const record=start.album||start.track,name=record?.name||start.artist;
     const query=`${start.artist} ${record?.name||''}`;
-    root.innerHTML=`<div class="opening-caption"><span>${start.recorded?'AN OLDER FAVORITE':'WHAT TO PLAY NEXT'}</span><a href="${hrefFor(ctx.pid,'discover')}">More picks ↗</a></div><div class="opening-pick__record">${sleeve(name,start.artist,{size:100,kind:start.album?'album':start.track?'track':'artist'})}<div><h3>${esc(name)}</h3><span>${esc(start.artist)}</span><a class="link" href="https://open.spotify.com/search/${encodeURIComponent(query)}" target="_blank" rel="noopener">Find on Spotify ↗</a></div></div><p>${esc(start.reason)}</p>${start.track&&start.album?`<small>Or try “${esc(start.track.name)}”</small>`:''}`;
+    root.innerHTML=`<div class="opening-caption"><span>${start.recorded?'FROM YOUR LIBRARY':'WHAT TO PLAY NEXT'}</span><a href="${hrefFor(ctx.pid,'discover')}">More picks ↗</a></div><div class="opening-pick__record">${sleeve(name,start.artist,{size:100,kind:start.album?'album':start.track?'track':'artist'})}<div><h3>${esc(name)}</h3><span>${esc(start.artist)}</span><a class="link" href="https://open.spotify.com/search/${encodeURIComponent(query)}" target="_blank" rel="noopener">Find on Spotify ↗</a></div></div><p>${esc(start.reason)}</p>${start.track&&start.album?`<small>Or try “${esc(start.track.name)}”</small>`:''}`;
     hydrate(root);
   }catch{if(root.isConnected)root.innerHTML=`<div class="opening-caption"><span>WHAT TO PLAY NEXT</span></div><h3>Choose your next record</h3><a href="${hrefFor(ctx.pid,'discover')}">Open Discover ↗</a>`;}
 }
 
 function overview(ctx) {
   const { A, source, name } = ctx;
-  if (source === 'demo' || source === 'file') {
-    ctx.topArtists = A ? source === 'demo' ? topIn(A, 'artists', Date.now() - 7 * DAY) : topIn(A, 'artists') : [];
+  if (ctx.p.saved) {
+    ctx.topArtists = A ? topIn(A, 'artists', A.to + 1 - 7 * DAY, A.to + 1) : [];
+  } else if (source === 'demo' || source === 'file') {
+    ctx.topArtists = A ? source === 'demo' ? topIn(A, 'artists', A.to + 1 - 7 * DAY, A.to + 1) : topIn(A, 'artists') : [];
   }
   $('#tab').innerHTML = overviewHTML(ctx);
   if(A)bindStartingRecord(ctx);
   $$('[data-guide-jump]',$('#tab')).forEach(button=>button.addEventListener('click',()=>{const target=$(`#${button.dataset.guideJump}`);target?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});$('h2',target)?.focus({preventScroll:true});}));
   bindCommon(ctx);
-  if (A) bindTimeline($('#tab'), A, (i) => { overviewPick = i; go(hrefFor(ctx.pid, 'timeline')); });
+  if (A) bindTimeline($('#tab'), A, i => { const m=A.months[i]; go(hrefFor(ctx.pid, `history/${m.y}/${String(m.m+1).padStart(2,'0')}`)); });
   $$('[data-story-month]', $('#tab')).forEach((button) => button.addEventListener('click', () => { overviewPick = Number(button.dataset.storyMonth); go(hrefFor(ctx.pid, 'timeline')); }));
   if (!ctx.topArtists) {
     const src = SOURCES[source];
@@ -267,17 +378,17 @@ function overview(ctx) {
       if (el) el.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
     });
   }
-  if (source === 'spotify') startWatch();
+  if (source === 'spotify' && !ctx.p.saved) startWatch();
   if (source !== 'spotify') bindNotes(ctx);
   else $('#ai-notes')?.remove();
 }
 
 function nowHTML(p) {
   const t = p.recent?.[0];
-  const head = `<div class="panel__head"><h2>Right now</h2><span class="label">${p.source === 'listenbrainz' ? 'Checks every 30 s' : 'Checks every 15 s'}</span></div>`;
+  const head = `<div class="panel__head"><h2>${p.saved ? 'Last saved play' : 'Right now'}</h2><span class="label">${p.saved ? 'Saved on this device' : p.source === 'listenbrainz' ? 'Checks every 30 s' : 'Checks every 15 s'}</span></div>`;
   if (!t) return `${head}<p class="empty">${p.hidden ? 'This profile hides its listening.' : 'Nothing played yet. Play something on Spotify and it shows up here.'}</p>`;
   return `${head}<div class="now">
-    ${sleeve(t.album || t.name, t.artist, { img: t.image, size: 156 })}
+    ${trackSleeve(t, {img:t.image, size:156})}
     <div class="now__body">
       <span class="now__state${t.nowPlaying ? ' now__state--live' : ''}">${t.nowPlaying ? `${eq} Playing now` : `Last played ${ago(t.t)}`}</span>
       <p class="now__title">${esc(t.name)}</p>
@@ -292,7 +403,7 @@ function countsHTML(p, A) {
   let summary = '';
   if (A) summary = `You've played ${num(A.plays)} songs since ${monthYear(A.from)}.`;
   else if (p.user.playcount) summary = `${num(p.user.playcount)} plays in total${p.user.since ? ` since ${monthYear(p.user.since)}` : ''}.`;
-  return `<div class="panel__head"><h2>Your listening</h2>${p.capped ? '<span class="label">From your last 50 plays</span>' : ''}</div>
+  return `<div class="panel__head"><h2>${p.saved ? 'Your saved listening' : 'Your listening'}</h2>${p.capped ? '<span class="label">From your last 50 plays</span>' : ''}</div>
     <div class="pair">
       <div class="big"><b>${num(p.today)}</b><span>songs today</span></div>
       <div class="big"><b>${p.weekCapped ? '1k+' : num(p.week)}</b><span>in the last 7 days</span></div>
@@ -304,47 +415,6 @@ const loadingRows = () => `<div class="skel" style="flex-direction:column;align-
 
 function firstPlayCTA() {
   return `<section class="panel c-12"><div class="cta"><div><span class="label">Your first play</span><h2 style="margin-top:8px">Your record starts with the next song.</h2><p>Connect Spotify in Last.fm, then play something. Your Last.fm account starts empty and will grow from there. Sleeve checks for new plays while this page is open.</p></div><div class="cta__actions"><a class="btn btn--ink" href="#/connect/lastfm/2">Check Spotify connection ${icon.arrow}</a><a class="btn btn--line" href="#/demo">Explore the demo</a></div></div><p class="muted" style="margin-top:18px;font-size:14px">Want your older plays too? <a href="#/connect/file">Spotify can email you an optional history file</a>.</p></section>`;
-}
-
-function firstRecordSetup(ctx) {
-  const { pid, p } = ctx;
-  const recent = (p.recent || []).filter((track) => track.artist && track.name).slice(0, 3);
-  view().innerHTML = `<div class="wrap setup-wrap"><ol class="welcome-steps" aria-label="Profile setup"><li class="is-done"><span>01</span>Connect</li><li aria-current="step"><span>02</span>Prepare</li><li><span>03</span>Explore</li></ol><section class="setup-record" aria-labelledby="setup-title">
-    <div class="setup-record__copy"><span class="label">YOUR HISTORY / ${esc(p.user.display)}</span><h1 id="setup-title">Bringing your music together.</h1>
-      <p class="setup-record__lead">Last.fm reports <b>${num(p.user.playcount)} plays</b>. First, Sleeve reads the available history. Then it prepares your findings, artwork and next records.</p>
-      <div class="setup-record__progress" role="status" aria-live="polite"><b id="setup-phase">Finding your plays</b><span id="setup-detail">Starting the history read…</span></div>
-      <div class="setup-record__bar" role="progressbar" aria-label="Reading listening history" aria-valuemin="0" aria-valuemax="100"><i></i></div>
-      <ol class="setup-record__steps"><li data-step="reading" class="is-active"><span>01</span> Read history</li><li data-step="saving"><span>02</span> Save plays</li><li><span>03</span> Prepare profile</li></ol>
-      <div class="setup-record__actions"><button type="button" class="btn btn--line" id="setup-preview">Browse recent plays while this runs</button><button type="button" class="link" id="setup-retry" hidden>Resume import</button></div>
-      <p class="setup-record__foot">Recent plays are available now; full-history charts open after the import. Saved pages let you resume after leaving or reloading this tab. Larger histories take longer.</p>
-    </div>
-    <div class="setup-record__visual" aria-hidden="true"><span class="setup-record__eyebrow">RECENTLY ON YOUR TURNTABLE</span><div class="setup-record__sleeves">${recent.map((t, i) => `<div class="setup-record__sleeve" style="--i:${i}">${sleeve(t.album || t.name, t.artist, { img: t.image, size: 220 })}<span>${esc(t.name)} <i>— ${esc(t.artist)}</i></span></div>`).join('') || '<div class="setup-record__blank">Your first chapter is taking shape.</div>'}</div><span class="setup-record__index">${esc(p.user.name)} / YOUR WHOLE RECORD</span></div>
-  </section></div>`;
-  const setStep = (phase) => {
-    const order = ['reading', 'saving'];
-    const current = order.indexOf(phase);
-    $$('[data-step]', view()).forEach((row) => {
-      const i = order.indexOf(row.dataset.step);
-      row.classList.toggle('is-active', i === current);
-      row.classList.toggle('is-done', i < current);
-    });
-  };
-  const off = watchSync(pid, (job) => {
-    if (!$('#setup-phase')) return;
-    const presentation = historySetupState(job);
-    const bar = $('.setup-record__bar');
-    if(presentation.progress===null)bar.removeAttribute('aria-valuenow');else bar.setAttribute('aria-valuenow',String(presentation.progress));
-    bar.setAttribute('aria-valuetext',presentation.ariaText);
-    $('i', bar).style.width = `${presentation.progress??0}%`;
-    bar.dataset.paused=String(presentation.paused);
-    setStep(presentation.phase);
-    $('#setup-retry').hidden = !presentation.paused;
-    $('#setup-phase').textContent=presentation.title;
-    $('#setup-detail').textContent=presentation.detail;
-  });
-  onLeave(off);
-  $('#setup-preview').addEventListener('click', () => { store.set(`liner.setup.preview:${pid}`, '1'); rerender(); });
-  $('#setup-retry').addEventListener('click', () => startSync(pid, ctx.source, ctx.name));
 }
 
 function preparationSetup(ctx) {
@@ -400,12 +470,12 @@ function bindSyncBanner(ctx) {
       return;
     }
     if (job.state === 'error') {
-      el.innerHTML = `<div class="sync-note sync-note--error"><div><b>History setup paused</b><span>${esc(job.error)} Your profile still works with its live data.</span></div><button class="btn btn--line btn--sm" type="button" data-sync-retry>Try again</button></div>`;
+      el.innerHTML = `<div class="sync-note sync-note--error"><div><b>History setup paused</b><span>${esc(job.error)} Your available listening stays open.</span></div><button class="btn btn--line btn--sm" type="button" data-sync-retry>Try again</button></div>`;
       $('[data-sync-retry]', el).onclick = () => startSync(ctx.pid, ctx.source, ctx.name);
       return;
     }
     const pct = job.total ? Math.min(100, Math.round(job.done / job.total * 100)) : 0;
-    el.innerHTML = `<div class="sync-note"><div><b>${job.phase === 'saving' ? 'Saving your listening record' : job.phase === 'resuming' ? 'Resuming your history setup' : ctx.A ? 'Updating your listening history' : 'Setting up your listening record'}</b><span>${job.phase === 'saving' ? `Putting ${num(job.done)} plays in this browser…` : job.total ? `${num(job.done)} of ${num(job.total)} plays · ${pct}%${job.phase === 'resuming' ? ' · saved from your last visit' : ''}` : 'Finding your plays…'} You can explore while this runs.</span></div><div class="sync-note__side"><div class="bar" role="progressbar" aria-label="Listening history setup" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div><button type="button" class="link link--quiet" data-sync-cancel>Cancel</button></div></div>`;
+    el.innerHTML = `<div class="sync-note"><div><b>${job.phase === 'saving' ? 'Saving your listening record' : job.phase === 'resuming' ? 'Resuming your history setup' : ctx.A ? 'Updating your listening history' : 'Setting up your listening record'}</b><span>${job.phase === 'saving' ? `Putting ${num(job.done)} plays in this browser…` : job.total ? `${num(job.done)} of ${num(job.total)} plays · ${pct}%${job.phase === 'resuming' ? ' · saved from your last visit' : ''}` : 'Finding your plays…'} You can explore while this runs.</span></div><div class="sync-note__side"><div class="bar" role="progressbar" aria-label="Listening history setup" ${job.total ? `aria-valuenow="${pct}"` : ''} aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div><button type="button" class="link link--quiet" data-sync-cancel>Cancel</button></div></div>`;
     $('[data-sync-cancel]', el).onclick = () => cancelSync(ctx.pid);
   });
   onLeave(off);
@@ -453,7 +523,7 @@ function watchHTML() {
   const skipped = today.filter((r) => r.skipped).length;
   return `<div class="panel__head"><h2>Skip tracker</h2><span class="chip chip--good"><span class="dot dot--live"></span>Watching while this tab is open</span></div>
     <p class="muted" style="font-size:14.5px">Spotify doesn't report skips, so Sleeve checks what's playing every few seconds and notes how long each song actually played. Today: <b>${num(today.length)}</b> songs, <b>${num(skipped)}</b> skipped.</p>
-    ${log.length ? `<ol class="rows">${log.slice(-6).reverse().map((r) => `<li class="row">${sleeve(r.album || r.track, r.artist, { size: 36 })}<span class="row__t"><b>${esc(r.track)}</b><span>${esc(r.artist)}</span></span><span class="row__meta">${r.skipped ? '<span class="chip chip--warn">Skipped</span>' : ''} ${Math.floor(r.ms / 60000)}:${String(Math.floor((r.ms % 60000) / 1000)).padStart(2, '0')}</span></li>`).join('')}</ol>` : '<p class="empty">Play something on Spotify. Each song is logged here when it ends or you skip it.</p>'}`;
+    ${log.length ? `<ol class="rows">${log.slice(-6).reverse().map((r) => `<li class="row">${trackSleeve({name:r.track,artist:r.artist,album:r.album}, {size:36})}<span class="row__t"><b>${esc(r.track)}</b><span>${esc(r.artist)}</span></span><span class="row__meta">${r.skipped ? '<span class="chip chip--warn">Skipped</span>' : ''} ${Math.floor(r.ms / 60000)}:${String(Math.floor((r.ms % 60000) / 1000)).padStart(2, '0')}</span></li>`).join('')}</ol>` : '<p class="empty">Play something on Spotify. Each song is logged here when it ends or you skip it.</p>'}`;
 }
 function startWatch() {
   const stop = spotify.watch(() => { const el = $('#watch'); if (el) el.innerHTML = watchHTML(); });
@@ -472,7 +542,7 @@ function startPolling(ctx) {
     if (running || ctx.signal.aborted || document.hidden) return;
     running = true;
     try {
-      const rec = ctx.source === 'demo' ? demoRecent(20) : await SOURCES[ctx.source].recent(ctx.name, 20, ctx.signal);
+      const rec = await SOURCES[ctx.source].recent(ctx.name, 20, ctx.signal);
       if (ctx.signal.aborted) return;
       ctx.p.recent = rec;
       live.p = ctx.p;
@@ -494,56 +564,195 @@ function startPolling(ctx) {
 }
 
 /* ---------- Top ---------- */
-const topState = { kind: 'artists', period: null, mode: null, metric: 'plays', custom: null, all: false };
 let topRequest = 0;
 const isoDay = (t) => new Date(t - new Date(t).getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const libraryKinds = [['albums','Albums'], ['artists','Artists'], ['tracks','Songs'], ['genres','Genres']];
+const libraryStep = 24;
+
+export function libraryArgs(kind, { query = '', period, mode, metric, from, to } = {}) {
+  const args = [kind];
+  if (query.trim() && kind !== 'genres') args.push('search', query.trim());
+  if (period && period !== 'all') args.push('in', period);
+  if (period === 'custom' && from && to) args.push('from', from, 'to', to);
+  if (metric === 'minutes' && kind !== 'genres') args.push('by', metric);
+  if (mode === 'live') args.push('source', mode);
+  return args;
+}
+
+export function libraryOptions(args = []) {
+  const values = new Map();
+  for (let i = 1; i + 1 < args.length; i += 2) values.set(args[i], args[i + 1]);
+  return { query: values.get('search') || '', period: values.get('in'), mode: values.get('source'),
+    metric: values.get('by') === 'minutes' ? 'minutes' : 'plays', from: values.get('from'), to: values.get('to') };
+}
+
+const libraryHref = (pid, kind, options) => hrefFor(pid, 'top/' + libraryArgs(kind, options).map(encodeURIComponent).join('/'));
+
+export function librarySearchIndex(items) {
+  return items.map((item, index) => ({ item, rank:index + 1, text:artIdentity([item.name,item.artist].filter(Boolean).join(' ')) }));
+}
+
+export function findLibraryMatches(index, query) {
+  const words = artIdentity(query).split(' ').filter(Boolean);
+  if (!words.length && query.trim()) {
+    const literal = query.trim().toLowerCase();
+    return index.filter(({item}) => (item.name + ' ' + (item.artist || '')).toLowerCase().includes(literal));
+  }
+  return index.filter(row => words.every(word => row.text.includes(word)));
+}
+
+function nextDay(date) {
+  const value = new Date(date);
+  value.setDate(value.getDate()+1);
+  return value.getTime();
+}
 
 function top(ctx) {
   const request = ++topRequest;
   const { A, source } = ctx;
   const src = SOURCES[source];
   const hasLive = !!src;
-  if (!topState.mode || (topState.mode === 'archive' && !A) || (topState.mode === 'live' && !hasLive)) topState.mode = A ? 'archive' : 'live';
+  const topState = libraryOptions(ctx.args);
+  topState.mode = hasLive && (!A || topState.mode === 'live') ? 'live' : 'archive';
   const archive = topState.mode === 'archive';
+  if ((!archive && !src) || (archive && !A)) return needArchive(ctx, 'timeline');
   const periods = archive
     ? [{ id: '4w', label: '4 weeks' }, { id: '6m', label: '6 months' }, { id: '12m', label: '12 months' }, { id: 'all', label: 'All time' }, ...[...A.years].reverse().map((y) => ({ id: `y${y.y}`, label: String(y.y) })), { id: 'custom', label: 'Custom…' }]
     : src.periods;
   if (!periods.some((x) => x.id === topState.period)) topState.period = periods[archive ? 3 : 0].id;
   if (!archive || !A.hasMs) topState.metric = 'plays';
-  const kinds = [['artists', 'Artists'], ['tracks', 'Songs'], ['albums', 'Albums'], ['genres', 'Genres']];
-  const custom = topState.custom || [A ? Math.max(A.from, A.to - 90 * DAY) : 0, A ? A.to : 0];
+  const kinds = libraryKinds;
+  const requestedKind = ctx.args?.[0];
+  const selectedKind = kinds.some(([id]) => id === requestedKind) ? requestedKind : (A?.albums.length ? 'albums' : 'artists');
+  topState.kind = selectedKind;
+  if (selectedKind === 'genres') topState.query = '';
+  const parseDay = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? new Date(value + 'T00:00').getTime() : NaN;
+  let custom = [parseDay(topState.from), parseDay(topState.to)];
+  if (!custom.every(Number.isFinite) || custom[1] < custom[0]) custom = [A ? Math.max(A.from, A.to - 90 * DAY) : 0, A ? A.to : 0];
+  topState.from = isoDay(custom[0]); topState.to = isoDay(custom[1]);
+  custom = [parseDay(topState.from), parseDay(topState.to)];
+  const searchable = selectedKind !== 'genres';
+  const globalSearch = $('#search');
+  if (globalSearch) globalSearch.hidden = searchable;
+  if (!ctx.libraryShortcut) {
+    ctx.libraryShortcut = event => {
+      if (event.key !== '/' || event.ctrlKey || event.altKey || event.metaKey || event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      const field = $('#library-filter');
+      if (field) { event.preventDefault(); field.focus(); }
+    };
+    document.addEventListener('keydown', ctx.libraryShortcut, {signal:ctx.signal});
+  }
+  const typeLabel = kinds.find(([id]) => id === selectedKind)[1].toLowerCase();
+  const nonDefaultFilters = topState.period !== (archive ? 'all' : periods[0].id) || topState.metric === 'minutes';
+  const prompt = selectedKind === 'albums' ? 'Album or artist' : selectedKind === 'tracks' ? 'Song or artist' : 'Artist name';
+  const href = kind => libraryHref(ctx.pid, kind, topState);
+  let shown = history.state?.libraryHash === location.hash ? Math.max(libraryStep, history.state.libraryShown || 0) : libraryStep;
   $('#tab').innerHTML = `${banner(ctx)}
-    <div class="toolbar">
-      <div class="seg" role="group" aria-label="What to rank">${kinds.map(([k, l]) => `<button type="button" data-kind="${k}" aria-pressed="${k === topState.kind}">${l}</button>`).join('')}</div>
-      <div class="toolbar__right">
+    <header class="record-title library-heading"><h2>Library</h2></header><div class="toolbar library-tools">
+      <nav class="library-kinds" aria-label="Library categories">${kinds.map(([k,l]) => `<a data-library-kind="${k}" href="${href(k)}"${k===topState.kind?' aria-current="page"':''}>${l}</a>`).join('')}</nav>
+    </div><div class="library-toolbar">
+      ${searchable ? `<form class="library-search" role="search" aria-label="Search this library" id="library-search-form">
+        <label for="library-filter" class="sr">Search ${typeLabel} in this period</label>
+        <input id="library-filter" type="search" placeholder="Search ${typeLabel}" value="${esc(topState.query)}" autocomplete="off" aria-controls="top-body">
+        <button id="library-clear" type="button"${topState.query ? '' : ' hidden'}>Clear</button></form>` : ''}
+      <button class="library-filter-toggle" type="button" aria-expanded="${!!ctx.showLibraryFilters}" aria-controls="library-filter-controls">Filters${nonDefaultFilters?' <span class="library-filter-active" aria-label="active"></span>':''}</button>
+      <div id="library-filter-controls"${ctx.showLibraryFilters?' data-open':''}><label class="library-period"><span>Period</span><select id="library-period">${periods.map(x=>`<option value="${esc(x.id)}"${x.id===topState.period?' selected':''}>${esc(x.label)}</option>`).join('')}</select></label>
         ${archive && A.hasMs && topState.kind !== 'genres' ? `<div class="seg" role="group" aria-label="Rank by"><button type="button" data-metric="plays" aria-pressed="${topState.metric === 'plays'}">Plays</button><button type="button" data-metric="minutes" aria-pressed="${topState.metric === 'minutes'}">Minutes</button></div>` : ''}
         ${A && hasLive ? `<div class="seg" role="group" aria-label="Data source"><button type="button" data-mode="archive" aria-pressed="${archive}">Your archive</button><button type="button" data-mode="live" aria-pressed="${!archive}">Live from ${src.label}</button></div>` : ''}
       </div>
     </div>
-    <div class="toolbar"><div class="seg" role="group" aria-label="Time period">${periods.map((x) => `<button type="button" data-period="${x.id}" aria-pressed="${x.id === topState.period}">${x.label}</button>`).join('')}</div></div>
+
     ${archive && topState.period === 'custom' ? `<form class="range" id="range">
       <label>From <input class="input" type="date" id="range-from" value="${isoDay(custom[0])}" min="${isoDay(A.from)}" max="${isoDay(A.to)}"></label>
       <label>To <input class="input" type="date" id="range-to" value="${isoDay(custom[1])}" min="${isoDay(A.from)}" max="${isoDay(A.to)}"></label>
       <button class="btn btn--ink btn--sm" type="submit">Show</button>
     </form>` : ''}
+    ${searchable ? '<p class="library-total" role="status" id="library-match-count"></p>' : ''}
     <div id="top-body">${loadingRows()}</div>`;
-  $$('[data-kind]').forEach((b) => b.addEventListener('click', () => { topState.kind = b.dataset.kind; topState.all = false; top(ctx); }));
-  $$('[data-period]').forEach((b) => b.addEventListener('click', () => { topState.period = b.dataset.period; topState.all = false; top(ctx); }));
-  $$('[data-mode]').forEach((b) => b.addEventListener('click', () => { topState.mode = b.dataset.mode; topState.period = null; top(ctx); }));
-  $$('[data-metric]').forEach((b) => b.addEventListener('click', () => { topState.metric = b.dataset.metric; top(ctx); }));
+  $('.library-filter-toggle').addEventListener('click', event => {
+    ctx.showLibraryFilters = !ctx.showLibraryFilters;
+    $('#library-filter-controls').toggleAttribute('data-open',ctx.showLibraryFilters);
+    event.currentTarget.setAttribute('aria-expanded',String(ctx.showLibraryFilters));
+  });
+  const storeLocation = () => {
+    ctx.args = libraryArgs(selectedKind,topState);
+    const url = href(selectedKind);
+    history.replaceState({...history.state, libraryHash:url, libraryShown:shown}, '', url);
+  };
+  const change = (changes, focus) => {
+    Object.assign(topState, changes);
+    shown = libraryStep;
+    storeLocation(); top(ctx);
+    $(focus)?.focus({preventScroll:true});
+  };
+  $('#library-period').addEventListener('change', event => change({period:event.target.value}, '#library-period'));
+  $$('[data-mode]',$('#tab')).forEach(b => b.addEventListener('click', () => change({mode:b.dataset.mode,period:null}, `[data-mode="${b.dataset.mode}"]`)));
+  $$('[data-metric]',$('#tab')).forEach(b => b.addEventListener('click', () => change({metric:b.dataset.metric}, `[data-metric="${b.dataset.metric}"]`)));
   $('#range')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    const f = new Date(`${$('#range-from').value}T00:00`).getTime();
-    const t = new Date(`${$('#range-to').value}T23:59:59`).getTime();
-    if (!(f < t)) { toast('Pick a start date before the end date.', 'bad'); return; }
-    topState.custom = [f, t];
-    top(ctx);
+    const from = $('#range-from').value, to = $('#range-to').value;
+    if (!from || !to || from > to) { toast('Choose an end date on or after the start date.', 'bad'); return; }
+    change({from,to}, '#range-from');
   });
   $('[data-settings]')?.addEventListener('click', () => (location.hash = '#/settings'));
   const periodLabel = topState.period === 'custom'
     ? `${new Date(custom[0]).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })} to ${new Date(custom[1]).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })}`
     : periods.find((x) => x.id === topState.period).label;
 
+  let rankedItems, searchIndex, periodTotal;
+  const input = $('#library-filter');
+  const clear = $('#library-clear');
+  function drawLibrary() {
+    if (!rankedItems || ctx.signal.aborted || request !== topRequest) return;
+    const el = $('#top-body');
+    const query = topState.query.trim();
+    const matches = query ? findLibraryMatches(searchIndex, query) : null;
+    const count = matches ? matches.length : rankedItems.length;
+    const itemLabel = typeLabel === 'artists' ? 'artist' : typeLabel === 'songs' ? 'song' : 'album';
+    const scope = archive ? periodLabel : `${src.label} ranking · ${periodLabel}`;
+    const allTime = archive && topState.period !== 'all' ? ` <a class="link" href="${libraryHref(ctx.pid,selectedKind,{...topState,period:'all'})}">Search all time</a>` : '';
+    $('#library-match-count').textContent = `${num(count)} ${count===1?itemLabel:typeLabel}${query ? ` of ${num(rankedItems.length)}` : ''} · ${scope}${topState.metric==='minutes'?' · ranked by minutes':''}`;
+    if (query && !count && rankedItems.length) {
+      el.innerHTML = `<div class="library-no-match"><h3>No matches for “${esc(query)}”</h3><p>Try a different ${prompt.toLowerCase()}.${allTime}</p></div>`;
+    } else if (!rankedItems.length) {
+      el.innerHTML = `<p class="empty">${archive ? `No ${typeLabel} recorded in this period.` : `${esc(src.label)} returned no ranked ${typeLabel} for this period.`}${allTime}</p>`;
+    } else if (matches && selectedKind !== 'albums') {
+      el.innerHTML = libraryMatchList(matches, selectedKind, shown, ctx.L);
+    } else if (matches) {
+      const resultAlbums = matches.slice(0,shown).map(({item,rank}) => ({...item, libraryRank:rank}));
+      el.innerHTML = albumGrid(resultAlbums, ctx.L.rank, shown, count);
+    } else {
+      el.innerHTML = topBody(rankedItems, selectedKind, periodLabel, periodTotal, ctx.L, shown);
+    }
+    $('[data-more]', el)?.addEventListener('click', () => {
+      const previous = shown;
+      shown += libraryStep;
+      storeLocation();
+      drawLibrary();
+      const links = $$('li > a, .lead h2 > a',el);
+      (links[previous] || $('[data-more]',el) || input)?.focus({preventScroll:false});
+    });
+    hydrate(el);
+  }
+  if (input) {
+    const updateQuery = () => {
+      topState.query = input.value;
+      shown = libraryStep;
+      storeLocation();
+      clear.hidden = !input.value;
+      $$('[data-library-kind]').forEach(a => a.href = href(a.dataset.libraryKind));
+      drawLibrary();
+    };
+    input.addEventListener('input', updateQuery);
+    clear.addEventListener('click', () => { input.value=''; updateQuery(); input.focus(); });
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && input.value) { event.preventDefault(); clear.click(); }
+    });
+    $('#library-search-form').addEventListener('submit', event => {
+      event.preventDefault();
+      $('#top-body li > a, #top-body .lead h2 > a')?.focus();
+    });
+  }
   const draw = (items, total) => {
     if (request !== topRequest || ctx.signal.aborted) return;
     const el = $('#top-body');
@@ -573,9 +782,9 @@ function top(ctx) {
       })();
       return;
     }
-    el.innerHTML = topBody(items, topState.kind, periodLabel, total, ctx.L);
-    $('[data-more]', el)?.addEventListener('click', () => { topState.all = true; draw(items, total); });
-    hydrate(el);
+    rankedItems = items; periodTotal = total;
+    searchIndex = librarySearchIndex(items);
+    drawLibrary();
   };
   const fetchKind = topState.kind === 'genres' ? 'artists' : topState.kind;
   const fail = (message) => {
@@ -588,13 +797,13 @@ function top(ctx) {
 
   if (archive) {
     const end = A.to + 1;
-    const range = topState.period === 'custom' ? custom : {
+    const range = topState.period === 'custom' ? [custom[0], nextDay(custom[1])] : {
       '4w': [end - 28 * DAY, end], '6m': [end - 182 * DAY, end], '12m': [end - 365 * DAY, end], all: [-Infinity, Infinity],
     }[topState.period] || (() => { const y = Number(topState.period.slice(1)); return [new Date(y, 0, 1).getTime(), new Date(y + 1, 0, 1).getTime()]; })();
     const from = range[0] === -Infinity ? 0 : lowerBound(A.rows, range[0]);
     const to = range[1] === Infinity ? A.rows.length : lowerBound(A.rows, range[1]);
     const metric = topState.kind === 'genres' ? 'plays' : topState.metric;
-    draw(topIn(A, fetchKind, range[0], range[1], topState.kind === 'genres' ? 60 : 100, metric), metric === 'plays' ? to - from : 0);
+    draw(topIn(A, fetchKind, range[0], range[1], topState.kind === 'genres' ? 60 : Infinity, metric), metric === 'plays' ? to - from : 0);
   } else {
     src.top(ctx.name, topState.period, fetchKind, ctx.signal, topState.kind === 'genres' ? 60 : 100).then((items) => {
       if (request !== topRequest || ctx.signal.aborted) return;
@@ -604,10 +813,35 @@ function top(ctx) {
   }
 }
 
-function topBody(items, kind, periodLabel, total, L = {}) {
+function moreResults(shown,count) {
+  return shown < count ? `<div class="more"><button type="button" class="btn btn--line btn--sm" data-more>Show ${Math.min(libraryStep,count-shown)} more</button></div>` : '';
+}
+
+function libraryMatchList(matches, kind, shown, links) {
+  return `<ol class="library-match-list" aria-label="Matching ${kind==='tracks'?'songs':'artists'}">${matches.slice(0,shown).map(({item,rank})=>{
+    const url = links.rank?.(item,kind);
+    const cover = kind === 'artists' ? sleeve(item.name,item.name,{img:item.image,kind:'artist',size:48,round:true}) : trackSleeve(item,{img:item.image,size:48});
+    const text = `<span class="library-result-rank" aria-label="Rank ${rank}">#${num(rank)}</span>${cover}<span class="library-result-name"><b>${esc(item.name)}</b>${item.artist?`<small>${esc(item.artist)}</small>`:''}</span>${item.plays!=null?`<small>${num(item.plays)} ${item.unit==='min'?'min':item.plays===1?'play':'plays'}</small>`:''}`;
+    return `<li>${url?`<a href="${url}">${text}</a>`:`<div>${text}</div>`}</li>`;
+  }).join('')}</ol>${moreResults(shown,matches.length)}`;
+}
+
+export function albumGrid(items, link, limit = 24, total = items.length) {
+  const visible = items.slice(0,limit);
+  return `<ol class="library-albums" aria-label="Albums in ranked order">${visible.map((album,i) => {
+    const url = link?.(album,'albums');
+    const cover = sleeve(album.name,album.artist,{kind:'album',img:album.image,size:260,priority:i===0});
+    const metric = album.plays == null ? '' : `<small>${num(album.plays)} ${album.unit==='min'?'min':album.plays===1?'play':'plays'}</small>`;
+    const caption = `<div class="library-caption"><span class="library-rank">${String(album.libraryRank ?? i+1).padStart(2,'0')}</span><div><b>${esc(album.name)}</b><span>${esc(album.artist)}</span>${metric}</div></div>`;
+    return `<li>${url ? `<a href="${url}">${cover}${caption}</a>` : `${cover}${caption}`}</li>`;
+  }).join('')}</ol>${moreResults(limit,total)}`;
+}
+
+function topBody(items, kind, periodLabel, total, L = {}, limit = libraryStep) {
   if (!items?.length) return '<div class="panel"><p class="empty">Nothing played in this period.</p></div>';
+  if (kind === 'albums') return albumGrid(items, L.rank, limit);
   const [first, ...restAll] = items;
-  const rest = topState.all ? restAll : restAll.slice(0, 24);
+  const rest = restAll.slice(0, limit-1);
   const noun = { artists: 'artist', tracks: 'song', albums: 'album' }[kind];
   const unit = first.unit === 'min' ? 'minutes' : 'plays';
   return `<div class="grid">
@@ -617,7 +851,7 @@ function topBody(items, kind, periodLabel, total, L = {}) {
       ${total && first.plays ? `<div class="lead__share"><b>${((first.plays / total) * 100).toFixed(1)}%</b><span>of your ${num(total)} plays in this period</span></div>` : ''}
     </div></section>
     ${rest.length ? `<section class="panel c-12">${rankList(rest, { kind, start: 1, max: first.plays || undefined, link: L.rank })}
-      ${!topState.all && restAll.length > rest.length ? `<div class="more"><button type="button" class="btn btn--line btn--sm" data-more>Show all ${restAll.length + 1}</button></div>` : ''}</section>` : ''}
+      ${moreResults(limit,items.length)}</section>` : ''}
   </div>`;
 }
 
@@ -763,25 +997,10 @@ function insightsTab(ctx) {
 
 /* ---------- Clock ---------- */
 function clock(ctx) {
-  const { A } = ctx;
-  if (!A) return needArchive(ctx, 'clock');
-  const byHour = new Array(24).fill(0);
-  A.heat.forEach((r) => r.forEach((v, h) => { byHour[h] += v; }));
-  const peak = byHour.indexOf(Math.max(...byHour));
-  let bestD = 0, bestH = 0, bestV = -1;
-  A.heat.forEach((r, d) => r.forEach((v, h) => { if (v > bestV) { bestV = v; bestD = d; bestH = h; } }));
-  const days = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'];
-  const hl = (h) => (h === 0 ? '12 am' : h < 12 ? `${h} am` : h === 12 ? '12 pm' : `${h - 12} pm`);
-  $('#tab').innerHTML = `${banner(ctx)}
-    <div class="grid">
-      <section class="panel c-12">
-        <div class="panel__head"><h2>Your week, hour by hour</h2>${heatLegend()}</div>
-        <p class="muted" style="font-size:15px">Your single busiest slot is <b>${days[bestD]} at ${hl(bestH)}</b>. Times are in your current time zone.</p>
-        ${heatmap(A)}
-      </section>
-      <section class="panel c-7"><div class="panel__head"><h2>Time of day</h2><span class="label">Peak ${hl(peak)}</span></div>${hoursChart(A)}</section>
-      <section class="panel c-5"><div class="panel__head"><h2>Day of the week</h2></div>${daysChart(A)}</section>
-    </div>`;
+  if (!ctx.A) return needArchive(ctx, 'clock');
+  const root = $('#tab');
+  root.innerHTML = banner(ctx) + clockPage(ctx);
+  bindClock(root,ctx);
 }
 
 /* ---------- Data ---------- */
@@ -810,12 +1029,12 @@ function data(ctx) {
   rows.push(`<div class="source-row">
     <span class="source-row__icon">${icon.upload}</span>
     <div><h3>${ex?.kind === 'listenbrainz' ? 'ListenBrainz export' : 'Spotify export'}</h3><p>${ex ? `${ex.sample ? 'Sample data. ' : ''}${{ listenbrainz: 'ListenBrainz export file', basic: 'Spotify account data, about one year' }[ex.kind] || 'Extended streaming history'}: ${num(ex.rows.length)} plays, ${monthYear(ex.from)} to ${monthYear(ex.to)}.${ex.kind === 'basic' ? ' For every play since you joined, request the extended version.' : ''}` : 'Not added. It has exact listening time and skips for every play since you made your account.'}</p></div>
-    <div class="source-row__act">${ex && !ex.sample ? '<button type="button" class="btn btn--line btn--sm" data-remove="export">Remove</button>' : ''}<a class="btn btn--line btn--sm" href="#/connect/file">${ex ? 'Replace' : 'How to get it'}</a></div>
+    <div class="source-row__act">${ex && !ex.sample ? '<button type="button" class="btn btn--line btn--sm" data-remove="export">Remove</button>' : ''}<a class="btn btn--line btn--sm" href="#/connect/file">How to get a file</a></div>
   </div>`);
 
   $('#tab').innerHTML = `${banner(ctx)}
     <div class="grid">
-      <section class="panel c-12"><div class="panel__head"><h2>Where your data comes from</h2>${archive.export && archive.live ? '<span class="label">Export is used up to its last day, then live plays</span>' : ''}</div><div>${rows.join('')}</div>${ctx.source !== 'demo' ? dropzone({ title: 'Drop a Spotify export', sub: 'Adds it to this profile. Read on your device, never uploaded.' }) : ''}
+      <section class="panel c-12"><div class="panel__head"><h2>Where your data comes from</h2>${archive.export && archive.live ? '<span class="label">Matching plays use export details. Other plays stay in your record.</span>' : ''}</div><div>${rows.join('')}</div>${ctx.source !== 'demo' ? dropzone({ title: 'Drop a Spotify export', sub: 'Adds it to this profile. Read on your device, never uploaded.' }) : ''}
       </section>
       <section class="panel c-6">
         <div class="panel__head"><h2>What counts as a play</h2></div>
@@ -843,9 +1062,7 @@ function data(ctx) {
   $('[data-prepare]')?.addEventListener('click',()=>{startPreparation(ctx,{fresh:true});preparationSetup(ctx);});
   $$('[data-min]').forEach((b) => b.addEventListener('click', () => { setMinMs(Number(b.dataset.min)); toast(Number(b.dataset.min) ? 'Counting plays of 30 seconds or more.' : 'Counting every play.'); rerender(); }));
   $$('[data-remove]').forEach((b) => b.addEventListener('click', async () => {
-    const a = { ...await getArchive(pid) };
-    a[b.dataset.remove] = null;
-    await setArchive(pid, a);
+    await updateArchive(pid, current => ({ ...current, [b.dataset.remove]: null }));
     toast('Removed.');
     rerender();
   }));
@@ -905,6 +1122,17 @@ function detail(ctx) {
 }
 
 /* ---------- The header takes the colour of your top artist ---------- */
+function historyTab(ctx) {
+  if (!ctx.A) return needArchive(ctx, 'timeline');
+  $('#tab').innerHTML = banner(ctx) + renderHistory(ctx, ctx.args);
+  bindHistory(ctx);
+}
+
+function albumTab(ctx) {
+  if (!ctx.A) return needArchive(ctx, 'timeline');
+  $('#tab').innerHTML = banner(ctx) + renderAlbum(ctx, ctx.args);
+}
+
 async function paintHeader({ A, p }) {
   const head = $('#phead');
   if (!head) return;

@@ -20,10 +20,37 @@ export class SourceError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 
+const proRequired = 'Last.fm requires a Pro subscription for the owner of the API key used by this installation. This connection cannot read your history right now.';
+// Only the current tab remembers blocked keys. A different key can be tried immediately.
+const blockedUntil = new Map();
+const accessCooldown = 5 * 60 * 1000;
+const permanentPageErrors = new Set(['nokey', 'notfound', 'hidden', 4, 7, 9, 10, 13, 26, 33]);
+let connectionCheck;
+
+// Check the installation without looking up any listener. Only onboarding asks for this.
+export function checkConnection() {
+  const key = apiKey();
+  if (!key) return Promise.resolve('unconfigured');
+  if (connectionCheck?.key === key && Date.now() < connectionCheck.until) return connectionCheck.result;
+  const entry = { key, until: Date.now() + accessCooldown };
+  entry.result = call('chart.gettopartists', { limit: 1 }).then(() => 'ready', error => {
+    if (error.code === 33) return 'pro-required';
+    entry.until = Date.now() + 15000;
+    return 'unknown';
+  });
+  connectionCheck = entry;
+  return entry.result;
+}
+
 async function call(method, params, signal) {
-  if (!isLive()) throw new SourceError('nokey', 'Last.fm is not configured on this installation. Add a Last.fm read key in Settings, explore the demo, or open a Spotify history file.');
+  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+  const key = apiKey();
+  if (!key) throw new SourceError('nokey', 'Last.fm is not configured on this installation. Add a Last.fm read key in Settings, explore the demo, or open a Spotify history file.');
+  const now = Date.now();
+  for (const [blocked, until] of blockedUntil) if (until <= now) blockedUntil.delete(blocked);
+  if (blockedUntil.has(key)) throw new SourceError(33, proRequired);
   const url = new URL(BASE);
-  url.search = new URLSearchParams({ method, api_key: apiKey(), format: 'json', ...params });
+  url.search = new URLSearchParams({ method, api_key: key, format: 'json', ...params });
   const ctrl = new AbortController();
   let timedOut = false;
   const abort = () => ctrl.abort();
@@ -44,14 +71,17 @@ async function call(method, params, signal) {
     throw new SourceError('network', "Couldn't reach Last.fm. Check your connection and try again.");
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
   if (data.error) {
+    const code = Number(data.error);
+    if (code === 33) blockedUntil.set(key, Date.now() + accessCooldown);
     const friendly = {
       6: 'There is no Last.fm user with that name.',
       10: "The Last.fm API key isn't valid. Update it in Settings.",
       26: 'This Last.fm API key has been suspended. Update it in Settings.',
       29: 'Last.fm is getting too many requests right now. Wait a few seconds and try again.',
       17: 'This profile hides its recent listening.',
-    }[data.error];
-    throw new SourceError(data.error === 6 ? 'notfound' : data.error === 17 ? 'hidden' : data.error, friendly || data.message);
+      33: proRequired,
+    }[code];
+    throw new SourceError(code === 6 ? 'notfound' : code === 17 ? 'hidden' : code || data.error, friendly || data.message);
   }
   return data;
 }
@@ -90,7 +120,7 @@ export async function lookup(name, signal) {
   const out = { user: user(info.value.user), latest: [], hidden: false, simulated: false };
   if (recent.status === 'fulfilled') out.latest = list(recent.value.recenttracks?.track).map(track);
   else if (recent.reason?.code === 'hidden') out.hidden = true;
-  else if (recent.reason?.name === 'AbortError') throw recent.reason;
+  else if (recent.reason?.name === 'AbortError' || recent.reason?.code === 33) throw recent.reason;
   return out;
 }
 
@@ -149,6 +179,11 @@ export async function artistContext(artist, signal) {
   if (!a || String(a.name).toLowerCase() !== artist.toLowerCase()) return { tags: [] };
   return { tags: musicalTags(list(a.tags?.tag).map((x) => x.name)),
     mbid: a.mbid || '', url: a.url || '' };
+}
+
+export async function searchArtists(artist, signal) {
+  const d = await call('artist.search', { artist, limit: 15 }, signal);
+  return list(d.results?.artistmatches?.artist);
 }
 
 export function musicalTags(tags) {
@@ -223,7 +258,7 @@ export async function importAll(name, { onProgress, signal, since = 0, pid = nam
       let tries = 0;
       for (;;) {
         try { return unpack(await call('user.getrecenttracks', { ...params, page }, signal)); } catch (e) {
-          if (e.name === 'AbortError' || ++tries > 4) throw e;
+          if (e.name === 'AbortError' || permanentPageErrors.has(e.code) || ++tries > 4) throw e;
           await wait(1200 * tries, signal);
         }
       }

@@ -5,13 +5,9 @@
   <g clip-path="url(#edge)">
     <rect width="1200" height="630" fill="#0d0d0c"/>
     <rect width="9" height="630" fill="#ff653c"/>
-    <g transform="translate(65 43)">
-      <circle cx="18" cy="23" r="17" fill="#f3efe6"/>
-      <circle cx="18" cy="23" r="11" fill="none" stroke="#b8b5aa" stroke-width="1"/>
-      <circle cx="18" cy="23" r="5" fill="#ff653c"/>
-      <circle cx="18" cy="23" r="1.4" fill="#0d0d0c"/>
-      <path d="M36 5 26 19" stroke="#f3efe6" stroke-width="3" stroke-linecap="round"/>
-      <circle cx="36" cy="5" r="3.5" fill="#f3efe6"/>
+    <g transform="translate(64 45) scale(1.36) translate(.9 -.9) rotate(-12 16 16)" fill="#f3efe6">
+      <path d="M2 6h18v4.3a5.7 5.7 0 0 0 0 11.4V26H2z"/>
+      <path fill-rule="evenodd" d="M22 6.2a10 10 0 0 1 0 19.6v-6.1h-2a3.7 3.7 0 0 1 0-7.4h2z M20 14.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/>
     </g>
     <text x="113" y="82" font-family="Arial,Helvetica,sans-serif" font-size="42" font-weight="700" letter-spacing="-2" fill="#f3efe6">sleeve</text>
     <text x="1135" y="71" text-anchor="end" font-family="Arial,Helvetica,sans-serif" font-size="13" letter-spacing="2" fill="#aaa79d">FREE · OPEN SOURCE · YOUR MUSIC</text>
@@ -34,7 +30,7 @@
     <text x="65" y="299" font-family="Arial,Helvetica,sans-serif" font-size="84" font-weight="700" letter-spacing="-4" fill="#f3efe6">has a history.</text>
     <text x="69" y="357" font-family="Arial,Helvetica,sans-serif" font-size="22" fill="#aaa79d">A closer look at the music you keep coming back to.</text>
     <path d="M69 402H638" stroke="#42423a" stroke-width="1"/>
-    <text x="69" y="437" font-family="Arial,Helvetica,sans-serif" font-size="14" letter-spacing="1.2" fill="#f3efe6">LAST.FM HISTORY / SPOTIFY EXPORT</text>
+    <text x="69" y="437" font-family="Arial,Helvetica,sans-serif" font-size="14" letter-spacing="1.2" fill="#f3efe6">LISTENING HISTORY / SAVED MUSIC</text>
     <path d="M65 499H1135" stroke="#55554a" stroke-width="1"/>
     <g font-family="Arial,Helvetica,sans-serif">
       <text x="65" y="547" fill="#ff653c" font-size="13">01</text>

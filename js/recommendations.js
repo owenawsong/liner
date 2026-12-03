@@ -112,10 +112,20 @@ export async function buildRecommendations({pid, A, taste, source, p}, {edition 
   const run = (async () => {
     check(signal);
     const seeds = discoverySeeds(A, taste, edition);
-    if (!lastfm.isLive()) return {signature, at:Date.now(), seeds, pool:[], albums:[], catalogue:[], starts:{current:null,explore:null,revisit:revisitRecord(A,taste)}, curation:[], warning:'Artist connections need a Last.fm API key in Settings.'};
+    const localOnly = warning => ({
+      signature, at:Date.now(), seeds, pool:[], albums:[], catalogue:[], curation:[], warning,
+      starts:{current:null, explore:null, revisit:revisitRecord(A, taste)},
+    });
+    if (!lastfm.isLive()) return localOnly('Artist connections need a Last.fm API key in Settings.');
     onProgress('Following your recent listening and long-term favorites', 5);
-    const pool = await candidatePool(A, seeds, signal, (done, total) => onProgress(`Artist connections · ${done}/${total}`, 5 + Math.round(done / total * 25)));
-    if (!pool.length) return {signature,at:Date.now(),seeds,pool,albums:[],catalogue:[],starts:{current:null,explore:null,revisit:revisitRecord(A,taste)},curation:[],warning:'No unheard artists matched this record yet.'};
+    let pool;
+    try {
+      pool = await candidatePool(A, seeds, signal, (done, total) => onProgress(`Artist connections · ${done}/${total}`, 5 + Math.round(done / total * 25)));
+    } catch (error) {
+      if (error.code !== 33) throw error;
+      return localOnly('Picks from outside your listening history are unavailable. Last.fm requires a Pro subscription for the owner of the connected API key.');
+    }
+    if (!pool.length) return localOnly('No unheard artists matched this record yet.');
     const shortlist = [...pool].sort((a,b)=>b.score-a.score).slice(0, 30);
     let checked = 0;
     await mapLimited(shortlist, 4, async (x) => {

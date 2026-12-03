@@ -17,7 +17,13 @@
 .poster { font-family: var(--f-poster); font-stretch: 72%; font-weight: 800; text-transform: uppercase; letter-spacing: -.01em; line-height: .86; }
 
 /* Brand wordmark */
-.logo span { font-family: var(--f-poster); font-stretch: 80%; font-weight: 800; font-size: 25px; letter-spacing: -.02em; text-transform: lowercase; }
+.logo { gap: 6px; }
+.logo svg { width: 30px; height: 30px; }
+.logo span, .compact-footer .footer-name {
+  font-family: var(--f-poster); font-stretch: 94%; font-weight: 780;
+  letter-spacing: -.065em; line-height: 1; text-transform: lowercase;
+}
+.logo span { font-size: 27px; }
 
 /* Nav sitting on the hero */
 .nav { transition: background-color 1.2s var(--ease), color .6s, border-color .2s; }
@@ -28,7 +34,6 @@
 .nav.nav--hero .iconbtn { border-color: color-mix(in srgb, currentColor 30%, transparent); background: transparent; }
 .nav.nav--hero .btn--ink { background: var(--hero-ink, var(--deep)); color: var(--hero-bg, var(--vermilion)); }
 .nav.nav--hero .nav__user { border-color: color-mix(in srgb, currentColor 30%, transparent); color: inherit; }
-.nav.nav--hero .logo svg circle:first-child { fill: currentColor; }
 
 /* ---------- Hero ---------- */
 .sl-hero { background: var(--hero-bg, var(--vermilion)); color: var(--hero-ink, var(--deep)); transition: background-color 1.2s var(--ease), color .6s; overflow: clip; }

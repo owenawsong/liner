@@ -8,14 +8,16 @@ const {facts}=await import('../js/ai.js');
 const {analyze}=await import('../js/analysis.js');
 const {findingHTML}=await import('../js/views/aiviews.js');
 
-test('core analytical pages have direct links with a current-page marker',()=>{
-  for(const current of ['overview','top','timeline','evolution','patterns','insights','discover','clock','data']){
-    const html=profileNavHTML('demo',current);
-    const target=`#/demo${current==='overview'?'':`/${current}`}`;
-    assert.ok(html.includes(`href="${target}" aria-current="page"`),current);
+test('four primary sections expose history tools with navigable deep links',()=>{
+  const home = profileNavHTML('demo','overview');
+  assert.equal((home.match(/<a /g)||[]).length,4);
+  for (const current of ['overview','top','history','timeline','evolution','patterns','insights','discover','clock']) {
+    const html = profileNavHTML('demo',current);
     assert.equal((html.match(/aria-current="page"/g)||[]).length,1);
-    assert.doesNotMatch(html,/<details|Explore more/);
+    const target = current === 'overview' ? '#/demo' : `#/demo/${current}`;
+    assert.ok(html.includes(`href="${target}" aria-current="page"`), current);
   }
+  assert.ok(profileNavHTML('demo','clock').includes('href="#/demo/history" aria-current="location"'));
 });
 
 test('AI evidence compares periods ending at the archive rather than today',()=>{

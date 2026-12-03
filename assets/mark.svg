@@ -1,1 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><circle cx="12" cy="16" r="11" fill="#121211"/><circle cx="12" cy="16" r="3.3" fill="#EE4A1E"/><circle cx="12" cy="16" r=".9" fill="#F5F5F1"/><path d="M24 4.2 L17.6 13.6" stroke="#121211" stroke-width="1.9" stroke-linecap="round"/><circle cx="24" cy="4.2" r="2.3" fill="#121211"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    :root { color: #211a17; }
+    @media (prefers-color-scheme: dark) { :root { color: #fff4dd; } }
+  </style>
+  <g id="sleeve-symbol" transform="translate(.9 -.9) rotate(-12 16 16)" fill="currentColor">
+    <path d="M2 6h18v4.3a5.7 5.7 0 0 0 0 11.4V26H2z"/>
+    <path fill-rule="evenodd" d="M22 6.2a10 10 0 0 1 0 19.6v-6.1h-2a3.7 3.7 0 0 1 0-7.4h2z M20 14.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/>
+  </g>
+</svg>

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 globalThis.window={};
 globalThis.location={protocol:'http:',hostname:'localhost'};
 const {analyze}=await import('../js/analysis.js');
-const {shiftHTML,archiveNeededHTML,overviewHTML}=await import('../js/views/profile.js');
+const {shiftHTML,archiveNeededHTML,overviewHTML,rotationHTML,albumGrid}=await import('../js/views/profile.js');
 const DAY=864e5,start=Date.UTC(2025,0,1);
 const row=(day,artist='New favorite')=>({t:start+day*DAY,artist,track:'Song',album:'Album'});
 const render=rows=>shiftHTML({pid:'file',A:analyze(rows,{minMs:0}),L:{artist:name=>`#/artist/${encodeURIComponent(name)}`}});
@@ -12,7 +12,7 @@ const render=rows=>shiftHTML({pid:'file',A:analyze(rows,{minMs:0}),L:{artist:nam
 test('a new ten-day account shows actual counts without invented prior-period growth',()=>{
   const html=render(Array.from({length:40},(_,i)=>row(i/4)));
   assert.match(html,/40 plays/);
-  assert.match(html,/Getting to know your music/);
+  assert.match(html,/Most played recently/);
   assert.match(html,/missing earlier period is not counted as zero/);
   assert.doesNotMatch(html,/class="change-snapshot"|moved into focus|Previous 90 days/);
 });
@@ -33,7 +33,7 @@ test('two sufficiently supported periods display their observed comparison',()=>
 
 test('a supported archive without a rising artist explains the result without asking for missing history',()=>{
   const html=render(Array.from({length:180},(_,i)=>row(i,'Consistent')));
-  assert.match(html,/No clear rise stands out/);
+  assert.match(html,/Artist shares held steady/);
   assert.doesNotMatch(html,/Keep listening to build|moved into focus|class="change-snapshot"/);
 });
 
@@ -46,8 +46,31 @@ test('a rising share can show fewer artist plays without claiming play growth',(
   assert.match(html,/600 plays/);
   assert.match(html,/50\.0<small>%/);
   assert.match(html,/85\.7<small>%/);
-  assert.match(html,/bigger place in your listening/);
+  assert.match(html,/larger share of your plays/);
   assert.doesNotMatch(html,/more plays|plays increased/);
+});
+
+test('rotation credits and track counts belong to the featured album and recorded date range',()=>{
+  const make=(day,album,track,artist='Artist')=>({...row(day,artist),album,track});
+  const rows=[make(0,'Lead','Old song'),make(52,'Lead','Same title'),make(53,'Lead','Same title'),
+    make(54,'Other','Other album track'),make(55,'Lead','Other artist track','Someone else')];
+  const html=rotationHTML({A:analyze(rows,{minMs:0}),pid:'file',L:{artist:()=> '#artist',song:(name,by)=>'#song/'+by+'/'+name}});
+  assert.match(html,/Most-played album · 2 plays/);
+  assert.match(html,/#song\/Artist\/Same title/);
+  assert.doesNotMatch(html,/Old song|Other album track|Other artist track/);
+  assert.match(html,/href="#\/file\/album\/Artist\/Lead"/);
+});
+
+test('album library paginates covers without dropping links to distinct releases',()=>{
+  const items=Array.from({length:27},(_,i)=>({name:'Record',artist:'Artist '+i,plays:30-i}));
+  const link=a=>'#/file/album/'+encodeURIComponent(a.artist)+'/Record';
+  const first=albumGrid(items,link);
+  assert.equal((first.match(/<li>/g)||[]).length,24);
+  assert.match(first,/Show 3 more/);
+  const last=albumGrid(items,link,48);
+  assert.equal((last.match(/<li>/g)||[]).length,27);
+  assert.match(last,/Artist%2026\/Record/);
+  assert.doesNotMatch(last,/data-more/);
 });
 
 test('filtered file and demo histories lead every analytical empty state back to counting settings',()=>{

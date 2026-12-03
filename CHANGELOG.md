@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Explore five sample years on the front page. Choose a month, compare artists’ share of listening, or follow a repeated listening sequence to its album.
+- Search across a library’s rankings by artist, track or album. Bookmark a search with its filters or go back to the original result.
+- Select a weekday and hour on the listening clock to see the tracks, album and listening dates behind its count.
+- The first visit loads the front page independently of profile analysis. The ZIP reader loads when you import a ZIP.
+
 ## 0.1.0 — October 10, 2026
 
 Sleeve's first open-source release. [Try the hosted app](https://liner-c7u.pages.dev/) or [explore the synthetic demo](https://liner-c7u.pages.dev/#/demo).

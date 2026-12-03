@@ -1,7 +1,7 @@
 {
   "name": "Sleeve",
   "short_name": "Sleeve",
-  "description": "Your music over time. Explore Last.fm history or a Spotify export with timelines, taste changes and your next record.",
+  "description": "Free, open-source music stats. Compare listening years, revisit a month of plays, or explore when you saved your favorite songs.",
   "start_url": "./#/",
   "scope": "./",
   "display": "standalone",

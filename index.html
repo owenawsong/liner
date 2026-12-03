@@ -3,38 +3,42 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Sleeve — your whole listening record</title>
-  <meta name="description" content="See what you love, how your taste changes, and what to play next. Music insights from Last.fm or your Spotify listening history.">
+  <title>Sleeve · Free, open-source music stats</title>
+  <meta name="description" content="Free, open-source music stats. Revisit a month of Spotify plays, compare listening years, or explore when you saved your favorite songs. Your files stay on your device.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Sleeve">
-  <meta property="og:title" content="Sleeve — your taste has a history">
-  <meta property="og:description" content="What changed. What stayed. What to play next. Explore your Last.fm history or Spotify export. Free to try, open source, no Sleeve account.">
+  <meta property="og:title" content="Sleeve · Free, open-source music stats">
+  <meta property="og:description" content="Compare listening years, revisit a month of plays, or browse the songs you saved. Open a Spotify export or an Exportify CSV on your device.">
   <meta property="og:url" content="https://liner-c7u.pages.dev/">
   <meta property="og:image" content="https://liner-c7u.pages.dev/assets/sleeve-social.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Sleeve — your taste has a history. What changed. What stayed. What to play next.">
+  <meta property="og:image:alt" content="A vinyl record in an orange sleeve beside the words “Your taste has a history.” Free and open-source music stats for listening history and saved music.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Sleeve — your taste has a history">
-  <meta name="twitter:description" content="Your music over time: lasting favorites, changing taste and your next record. Free and open source.">
+  <meta name="twitter:title" content="Sleeve · Free, open-source music stats">
+  <meta name="twitter:description" content="Compare listening years, revisit a month of plays, or browse the songs you saved. Open a Spotify export or an Exportify CSV on your device.">
   <meta name="twitter:image" content="https://liner-c7u.pages.dev/assets/sleeve-social.png">
-  <meta name="twitter:image:alt" content="Sleeve — your taste has a history. What changed. What stayed. What to play next.">
+  <meta name="twitter:image:alt" content="A vinyl record in an orange sleeve beside the words “Your taste has a history.” Free and open-source music stats for listening history and saved music.">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="theme-color" content="#F3EFE6" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0D0D0C" media="(prefers-color-scheme: dark)">
+  <link rel="preconnect" href="https://cdn-images.dzcdn.net">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..900&family=Funnel+Display:wght@400;500;600&family=Funnel+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="sleeve.css">
-  <link rel="stylesheet" href="discover.css">
-  <link rel="stylesheet" href="analysis.css">
-  <link rel="stylesheet" href="audio.css">
+  <link rel="stylesheet" data-pages="profile compare" data-css="discover.css">
+  <link rel="stylesheet" data-pages="profile compare" data-css="analysis.css">
+  <link rel="stylesheet" data-pages="profile compare" data-css="audio.css">
   <link rel="stylesheet" href="welcome.css">
-  <link rel="stylesheet" href="profile.css">
+  <link rel="stylesheet" data-pages="profile compare" data-css="profile.css">
   <link rel="stylesheet" href="journey.css">
+  <link rel="stylesheet" data-pages="profile compare" data-css="history.css">
+  <link rel="stylesheet" href="explore.css">
+  <link rel="stylesheet" data-pages="saved" data-css="saved-library.css">
   <script src="js/theme-init.js"></script>
 </head>
 <body>
@@ -43,20 +47,13 @@
   <header class="nav" id="nav">
     <div class="nav__inner">
       <a class="logo" href="#/" aria-label="Sleeve, home">
-        <svg viewBox="0 0 28 28" aria-hidden="true">
-          <circle cx="12" cy="16" r="11" fill="currentColor"/>
-          <circle cx="12" cy="16" r="7.4" fill="none" stroke="var(--bg)" stroke-opacity=".22" stroke-width=".8"/>
-          <circle cx="12" cy="16" r="3.3" fill="var(--accent)"/>
-          <circle cx="12" cy="16" r=".9" fill="var(--bg)"/>
-          <g class="arm"><path d="M24 4.2 L17.6 13.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="24" cy="4.2" r="2.3" fill="currentColor"/></g>
-        </svg>
+        <svg viewBox="0 0 32 32" aria-hidden="true"><use href="assets/mark.svg#sleeve-symbol"/></svg>
         <span>sleeve</span>
       </a>
       <nav class="nav__links" aria-label="Main">
-        <a href="#/" data-scroll="features">What it does</a>
-        <a href="#/demo">Demo</a>
-        <a href="#/" data-scroll="sources">Sources</a>
-        <a href="#/" data-scroll="faq">FAQ</a>
+        <a href="#/" data-scroll="features">Try the charts</a>
+        <a href="https://github.com/owenawsong/liner">Source code</a>
+        <a href="#/" data-scroll="faq">Help</a>
       </nav>
       <div class="nav__right">
         <span id="nav-user"></span>
@@ -70,12 +67,10 @@
       </div>
     </div>
     <nav class="nav__mobile" id="mobile-menu" aria-label="Mobile" hidden>
-      <a href="#/" data-scroll="features">What it does</a>
+      <a href="#/" data-scroll="features">Try the charts</a>
+      <a href="https://github.com/owenawsong/liner">Source code</a>
       <a href="#/start">Get started</a>
-      <a href="#/demo">Demo profile</a>
-      <a href="#/compare">Compare</a>
-      <a href="#/" data-scroll="sources">Data sources</a>
-      <a href="#/" data-scroll="faq">Questions</a>
+      <a href="#/" data-scroll="faq">Help</a>
     </nav>
     <div class="popover" id="theme-pop" role="dialog" aria-label="Theme" hidden>
       <div class="panel__head"><span class="label">Theme</span><span class="faint" style="font-size:12.5px">Saved in this browser</span></div>
@@ -83,54 +78,23 @@
     </div>
   </header>
 
-  <main id="view" tabindex="-1"><div class="boot" role="status" aria-live="polite"><span class="boot__mark">SLEEVE</span><strong>Getting your record ready.</strong><span class="boot__bar" aria-hidden="true"></span></div></main>
+  <main id="view" tabindex="-1"><div class="boot" role="status" aria-live="polite"><span class="boot__mark">SLEEVE</span><strong>Loading Sleeve…</strong><span class="boot__bar" aria-hidden="true"></span></div></main>
 
-  <footer class="footer">
-    <div class="footer__inner">
-      <div>
-        <a class="logo" href="#/" aria-label="Sleeve, home">
-          <svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="12" cy="16" r="11" fill="currentColor"/><circle cx="12" cy="16" r="3.3" fill="var(--accent)"/><circle cx="12" cy="16" r=".9" fill="var(--bg)"/><g class="arm"><path d="M24 4.2 L17.6 13.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="24" cy="4.2" r="2.3" fill="currentColor"/></g></svg>
-          <span>sleeve</span>
-        </a>
-        <p>Your music, with a little more perspective. Connect Last.fm or bring your Spotify listening history.</p>
-      </div>
-      <div>
-        <h4>Connect</h4>
-        <ul>
-          <li><a href="#/connect/lastfm">Last.fm</a></li>
-          <li><a href="#/connect/file">Spotify export</a></li>
-        </ul>
-      </div>
-      <div>
-        <h4>Sleeve</h4>
-        <ul>
-          <li><a href="#/demo">Demo profile</a></li>
-          <li><a href="#/" data-scroll="faq">Questions</a></li>
-          <li><a href="#/settings" id="settings-btn">Settings</a></li>
-          <li><a href="#/privacy">Privacy</a></li>
-          <li><a href="#/start">Get started</a></li>
-          <li><a href="https://github.com/owenawsong/liner" target="_blank" rel="noopener">Open source on GitHub ↗</a></li>
-        </ul>
-      </div>
-      <div>
-        <h4>Music & artwork sources</h4>
-        <ul>
-          <li><a href="https://musicbrainz.org" target="_blank" rel="noopener">MusicBrainz</a></li>
-          <li><a href="https://coverartarchive.org" target="_blank" rel="noopener">Cover Art Archive</a></li>
-          <li><a href="https://www.deezer.com" target="_blank" rel="noopener">Deezer</a> & <a href="https://www.apple.com/itunes/" target="_blank" rel="noopener">iTunes</a></li>
-        </ul>
-      </div>
-    </div>
-    <div class="footer__base">
-      <span>Start tracking through <a href="https://www.last.fm" target="_blank" rel="noopener">Last.fm</a>. Sleeve is not affiliated with Spotify or Last.fm.</span>
-      <span id="source-status"></span>
-    </div>
+  <footer class="footer compact-footer">
+    <div class="wrap footer-row"><a class="footer-name" href="#/">sleeve</a>
+      <nav aria-label="Footer"><a href="#/settings" id="settings-btn">Settings</a><a href="#/privacy">Privacy</a>
+        <a href="https://github.com/owenawsong/liner" target="_blank" rel="noopener">GitHub ↗</a></nav>
+      <details><summary>Data &amp; artwork</summary><p>Listening data from Last.fm or your files. Catalogue and images from
+        <a href="https://www.deezer.com" target="_blank" rel="noopener">Deezer</a>,
+        <a href="https://music.apple.com/" target="_blank" rel="noopener">Apple Music</a>,
+        <a href="https://musicbrainz.org" target="_blank" rel="noopener">MusicBrainz</a> and the
+        <a href="https://coverartarchive.org" target="_blank" rel="noopener">Cover Art Archive</a>. Artwork belongs to its respective owners.</p></details>
+    </div><p id="source-status" class="wrap footer-status"></p>
   </footer>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <div class="dropveil" id="dropveil" hidden><div><b>Drop your Spotify export</b><span>The ZIP from Spotify's email. It's read here and never uploaded.</span></div></div>
+  <div class="dropveil" id="dropveil" hidden><div><b>Drop your music files</b><span>Spotify history ZIP or JSON, or saved-library CSV files from Exportify. Sleeve opens them on this device.</span></div></div>
 
-  <script src="assets/vendor/jszip.min.js" defer></script>
   <script src="config.js"></script>
   <script type="module" src="js/app.js"></script>
 </body>
